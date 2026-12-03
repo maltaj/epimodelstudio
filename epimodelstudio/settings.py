@@ -1,0 +1,22 @@
+"""Every numerical setting that can influence a result, in one place. The run record in each report is written from this
+module, so what the report says was used is exactly what the code used."""
+ENGINE_VERSION = "0.11.3"
+REPORT_REVISION = 2          # raise this whenever the wording or layout of the printed results changes, so the server does not reuse older saved results
+SCHEMA = "epimodel-model/2"
+SCOPES_ACCEPTED = ("population",)        # the model file's "scope"; a missing scope means "population"
+SCHEMAS_ACCEPTED = ("epimodel-model/1", "epimodel-model/2")        # v1 files (no units) still load
+
+SIM = dict(method="LSODA", rtol=1e-9, atol=1e-11, points=400)             # time series / phase / sweeps
+EQUILIBRIUM = dict(method="LSODA", rtol=1e-10, atol=1e-12, long_run_factor=20, state_floor=1e-12, max_doublings=8, max_evaluations=2_000_000, settle_tol=1e-9, polish_max_move=1e-5, root_finder="scipy.optimize.fsolve", xtol=1e-13)
+TIMEOUTS = dict(r0_eigenvalues_s=12, endemic_solve_s=25, endemic_elimination_fraction=0.6, hurwitz_symbolic_s=20, sensitivity_s=10, ngm_symbolic_s=20)
+VERIFY = dict(n_param_sets=12, seed=1, spread=0.7, solver_agreement_tol=1e-4, dfe_residual_tol=1e-8, jacobian_tol=1e-5,
+              solver_pair_nonstiff=("LSODA", "Radau", "DOP853"), solver_pair_stiff=("LSODA", "Radau", "BDF"), stiffness_threshold=1e3, points=400,
+              solver_tols={"LSODA": (1e-9, 1e-11), "Radau": (1e-10, 1e-12), "BDF": (1e-10, 1e-12), "DOP853": (1e-10, 1e-12)})
+BIFURCATION = dict(multistart=80, seed=1)
+LYAPUNOV_EVIDENCE = dict(samples=3000, trials=40, seed=0)
+VALIDATION = dict(positivity_samples=200, seed=1, flux_sign_samples=30, flux_sign_seed=0)
+
+# outcome measures (growth rate, peak, total infections, herd-immunity threshold)
+METRICS = dict(growth_seed_scale=1e-9, growth_factor=1e3, growth_tol=0.01, growth_min_rate=1e-6,
+               peak_points=4001, peak_agree_tol=1e-4, attack_agree_tol=1e-4, finished_fraction=1e-3,
+               interior_peak_tol=1e-6, hit_check_tol=1e-6)

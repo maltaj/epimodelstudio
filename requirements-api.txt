@@ -1,0 +1,5 @@
+-r requirements.txt
+fastapi
+uvicorn[standard]
+# only for running the API tests:
+# httpx

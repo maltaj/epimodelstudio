@@ -1,0 +1,38 @@
+"""Command line:  python -m epimodelstudio <command> ...
+  templates                         list the built-in models
+  template NAME [file.json]         write a built-in model to a model file (default NAME.json)
+  run model.json [outdir]           analyse a model file and write the report (HTML, LaTeX, PDF, model.json, run_record.json)
+  reproduce <run folder>            rerun the analysis stored in a run folder and compare it with its run record
+"""
+import sys
+from . import TEMPLATES, load_model, save_model, run, ModelError
+from .repro import reproduce
+
+
+def main(argv):
+    for stream in (sys.stdout, sys.stderr):        # Windows consoles often default to a legacy code page that cannot print the maths symbols
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+    if not argv or argv[0] in ("-h", "--help"):
+        print(__doc__); return 0
+    cmd, args = argv[0], argv[1:]
+    try:
+        if cmd == "templates":
+            print("\n".join(sorted(TEMPLATES))); return 0
+        if cmd == "template" and args:
+            if args[0] not in TEMPLATES: print(f"unknown template {args[0]!r}; try: python -m epimodelstudio templates"); return 2
+            print("wrote", save_model(TEMPLATES[args[0]](), args[1] if len(args) > 1 else args[0] + ".json")); return 0
+        if cmd == "run" and args:
+            m = load_model(args[0]); out = args[1] if len(args) > 1 else "out"
+            r = run(m, out); print(f"report written to {out}/ (PDF {'ok' if r['pdf_ok'] else 'not built'})"); return 0
+        if cmd == "reproduce" and args:
+            res = reproduce(args[0]); print(res["status"])
+            for d in res["differences"]: print(" -", d)
+            return 0 if res["status"] == "REPRODUCED" else 1
+    except ModelError as e:
+        print("Model error:", e); return 2
+    print(__doc__); return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

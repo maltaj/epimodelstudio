@@ -1,0 +1,28 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+# generated analysis output and API job data
+out/
+out_*/
+epimodel_data/
+*.aux
+*.fdb_latexmk
+*.fls
+*.log
+node_modules/
+web/node_modules/
+
+# build and release artefacts
+/dist/
+build/
+*.egg-info/
+*.whl
+*.zip
+.env
+.env.*
+*.pem
+# saved analysis results and job data
+epimodelstudio_data/
+.DS_Store

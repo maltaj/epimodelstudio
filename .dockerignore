@@ -1,0 +1,14 @@
+.git
+.venv
+venv
+__pycache__
+*.pyc
+.pytest_cache
+epimodel_data
+out
+out_*
+tests
+web/node_modules
+web/dist
+*.zip
+*.pdf

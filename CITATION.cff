@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "Epidemic Model Studio (epimodelstudio)"
+version: 0.11.3
+type: software
+license: MIT
+authors:
+  - family-names: Fadul
+    given-names: Mohammed
+# [add the other authors and affiliations before release]
+repository-code: "https://github.com/maltaj/epimodelstudio"
+# [add doi and date-released after the release tag and archive exist]
+keywords:
+  - compartmental models
+  - basic reproduction number
+  - stability analysis
+  - reproducibility
+  - research software

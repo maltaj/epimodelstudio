@@ -1,0 +1,92 @@
+{
+ "schema": "epimodel-model/1",
+ "engine_version": "0.9.0",
+ "hash": "9b1e2d3e32f9242d5c86fb82470241ff0975112b8df99bb48364f730cfc02f65",
+ "model": {
+  "name": "SEIR with demography",
+  "compartments": [
+   "S",
+   "E",
+   "I",
+   "R"
+  ],
+  "parameters": {
+   "beta": 0.6,
+   "sigma": 0.2,
+   "gamma": 0.2,
+   "mu": 0.01,
+   "Lambda": 0.01
+  },
+  "flows": [
+   {
+    "src": null,
+    "dst": "S",
+    "rate": "Lambda",
+    "infection": false,
+    "label": null
+   },
+   {
+    "src": "S",
+    "dst": "E",
+    "rate": "beta*S*I",
+    "infection": true,
+    "label": null
+   },
+   {
+    "src": "E",
+    "dst": "I",
+    "rate": "sigma*E",
+    "infection": false,
+    "label": null
+   },
+   {
+    "src": "I",
+    "dst": "R",
+    "rate": "gamma*I",
+    "infection": false,
+    "label": null
+   },
+   {
+    "src": "S",
+    "dst": null,
+    "rate": "mu*S",
+    "infection": false,
+    "label": null
+   },
+   {
+    "src": "E",
+    "dst": null,
+    "rate": "mu*E",
+    "infection": false,
+    "label": null
+   },
+   {
+    "src": "I",
+    "dst": null,
+    "rate": "mu*I",
+    "infection": false,
+    "label": null
+   },
+   {
+    "src": "R",
+    "dst": null,
+    "rate": "mu*R",
+    "infection": false,
+    "label": null
+   }
+  ],
+  "infected": [
+   "E",
+   "I"
+  ],
+  "init": {
+   "S": 0.99,
+   "E": 0.0,
+   "I": 0.01,
+   "R": 0.0
+  },
+  "t_end": 500.0,
+  "sweep": null,
+  "positions": null
+ }
+}

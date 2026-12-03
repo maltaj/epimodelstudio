@@ -1,0 +1,101 @@
+{
+ "engine": {
+  "name": "epimodelstudio",
+  "version": "0.9.0"
+ },
+ "created_utc": "2026-11-16T05:57:38+00:00",
+ "model": {
+  "name": "SEIR with demography",
+  "hash_sha256": "9b1e2d3e32f9242d5c86fb82470241ff0975112b8df99bb48364f730cfc02f65",
+  "file": "model.json"
+ },
+ "results_digest_sha256": "53446193ddfd4c24cdc66acfb1cd5770df891c2f7feecb9e57aa0b7cadde9fa7",
+ "environment": {
+  "python": "3.13.18",
+  "platform": "Linux-6.18.44-fc-v470-x86_64-with-glibc2.39",
+  "numpy": "2.5.3",
+  "scipy": "1.18.1",
+  "sympy": "1.14.0",
+  "matplotlib": "3.11.2",
+  "latex": "pdfTeX 3.141592653-2.6-1.40.25 (TeX Live 2023/Debian)"
+ },
+ "settings": {
+  "simulation": {
+   "method": "LSODA",
+   "rtol": 1e-09,
+   "atol": 1e-11,
+   "points": 400
+  },
+  "equilibrium_search": {
+   "method": "LSODA",
+   "rtol": 1e-10,
+   "atol": 1e-12,
+   "long_run_factor": 20,
+   "root_finder": "scipy.optimize.fsolve",
+   "xtol": 1e-13
+  },
+  "timeouts": {
+   "r0_eigenvalues_s": 12,
+   "endemic_solve_s": 25,
+   "endemic_elimination_fraction": 0.6,
+   "hurwitz_symbolic_s": 20
+  },
+  "verification": {
+   "n_param_sets": 12,
+   "seed": 1,
+   "spread": 0.7,
+   "solver_agreement_tol": 0.0001,
+   "dfe_residual_tol": 1e-08,
+   "jacobian_tol": 1e-05,
+   "solver_pair_nonstiff": [
+    "LSODA",
+    "Radau",
+    "DOP853"
+   ],
+   "solver_pair_stiff": [
+    "LSODA",
+    "Radau",
+    "BDF"
+   ],
+   "stiffness_threshold": 1000.0,
+   "points": 400,
+   "solver_tols": {
+    "LSODA": [
+     1e-09,
+     1e-11
+    ],
+    "Radau": [
+     1e-10,
+     1e-12
+    ],
+    "BDF": [
+     1e-10,
+     1e-12
+    ],
+    "DOP853": [
+     1e-10,
+     1e-12
+    ]
+   }
+  },
+  "bifurcation": {
+   "multistart": 80,
+   "seed": 1
+  },
+  "lyapunov_evidence": {
+   "samples": 3000,
+   "trials": 40,
+   "seed": 0
+  },
+  "validation": {
+   "positivity_samples": 200,
+   "seed": 1,
+   "flux_sign_samples": 30,
+   "flux_sign_seed": 0
+  }
+ },
+ "notes": [
+  "All random sampling uses fixed seeds, so a rerun with the same versions gives identical numbers.",
+  "Symbolic steps have wall-clock limits (settings.timeouts). On a much slower machine a step could time out and fall back to a numerical method; the report would then label that result CHECKED NUMERICALLY instead of DERIVED."
+ ]
+}
