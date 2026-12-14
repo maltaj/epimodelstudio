@@ -6,7 +6,7 @@ venv/
 # generated analysis output and API job data
 out/
 out_*/
-epimodel_data/
+epimodelstudio_data/
 *.aux
 *.fdb_latexmk
 *.fls

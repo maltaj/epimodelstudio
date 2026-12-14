@@ -80,3 +80,65 @@ def test_one_dash_port_and_host_are_accepted_as_well():
         assert r.returncode == 0 and "--port" in r.stdout
     r = subprocess.run([sys.executable, os.path.join(ROOT, "start.py"), "-port", "8123", "--help"], capture_output=True, text=True)
     assert r.returncode == 0
+
+
+# ------------------------------------------------------------------ classroom use: raised analysis cap and the self-check
+def test_local_launcher_raises_the_hourly_analysis_cap_but_keeps_a_value_the_user_set():
+    assert int(S.child_env(environ={})["EPIMODELSTUDIO_JOBS_PER_IP_PER_HOUR"]) >= 200
+    assert int(S.child_env(share=True, environ={})["EPIMODELSTUDIO_JOBS_PER_IP_PER_HOUR"]) >= 200
+    assert S.child_env(environ={"EPIMODELSTUDIO_JOBS_PER_IP_PER_HOUR": "5"})["EPIMODELSTUDIO_JOBS_PER_IP_PER_HOUR"] == "5"
+
+
+def test_forty_different_analyses_in_one_hour_are_accepted_with_the_launcher_setting(tmp_path, monkeypatch):
+    """A student changing a parameter 40 times in one session must not be stopped (the public default of 30 per hour would stop them)."""
+    import copy
+    import time
+    from fastapi.testclient import TestClient
+    import epimodelstudio as E
+    from epimodelstudio import repro
+    from epimodelstudio_api import Config, create_app
+    monkeypatch.setenv("EPIMODELSTUDIO_JOBS_PER_IP_PER_HOUR", S.child_env(environ={})["EPIMODELSTUDIO_JOBS_PER_IP_PER_HOUR"])
+    app = create_app(Config(data_dir=str(tmp_path / "data"), web_dir=None, job_timeout_s=120))
+    c = TestClient(app, raise_server_exceptions=False)
+    try:
+        base = repro.model_to_doc(E.TEMPLATES["sir_closed"]())
+        for i in range(40):
+            d = copy.deepcopy(base)
+            d["model"]["parameters"]["beta"]["value"] = round(0.30 + 0.01 * i, 2)     # a different model each time, so the cache cannot answer it
+            r = c.post("/api/analyses", json=d)
+            assert r.status_code == 202, (i, r.status_code, r.text)
+            jid = r.json()["id"]
+            end = time.time() + 120
+            while time.time() < end and c.get(f"/api/analyses/{jid}").json()["status"] not in ("done", "failed", "timeout"):
+                time.sleep(0.2)
+    finally:
+        app.state.store.shutdown()
+
+
+def test_default_cap_without_the_launcher_is_still_30(monkeypatch):
+    from epimodelstudio_api import Config
+    monkeypatch.delenv("EPIMODELSTUDIO_JOBS_PER_IP_PER_HOUR", raising=False)
+    assert Config().per_ip_per_hour == 30
+
+
+def test_check_helpers_report_plain_results(tmp_path):
+    ok, text = S.check_python((3, 11)); assert ok and "3.11" in text
+    ok, text = S.check_python((3, 9)); assert not ok and "too old" in text
+    ok, text = S.check_disk(str(tmp_path), minimum_gb=0.0001); assert ok and "GB free" in text
+    ok, text = S.check_disk(str(tmp_path), minimum_gb=10 ** 9); assert not ok and "needed" in text
+    ok, notes = S.check_folder("C:/Users/a/OneDrive/Documents/epimodelstudio"); assert not ok and "synchronised" in notes[0]
+    ok, notes = S.check_folder("C:/epimodelstudio"); assert ok
+    ok, notes = S.check_folder("C:/Users/a/Downloads/epimodelstudio_v0_11_3.zip/epimodelstudio"); assert not ok
+
+
+def test_check_reports_a_missing_web_page_and_writes_the_result_file(tmp_path):
+    shutil_root = tmp_path / "copy"
+    shutil_root.mkdir()
+    for n in S.REQUIREMENTS:
+        (shutil_root / n).write_text("numpy\n")
+    lines = []
+    ok = S.run_checks(root=str(shutil_root), say=lines.append, install=False)
+    text = "\n".join(map(str, lines))
+    assert not ok and "PROBLEM" in text and "web/dist" in text and "problem(s) found" in text
+    assert (shutil_root / "self_check.txt").exists()
+    assert "System:" in (shutil_root / "self_check.txt").read_text()

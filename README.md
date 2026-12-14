@@ -4,7 +4,7 @@ Epidemic Model Studio takes a deterministic compartment model (drawn on a canvas
 
 **Status.** Research software under development; version 0.11.3. The labels describe the mathematics of the model as entered. They do not say that a model matches a disease, and the program does not certify a model. Known limits are in the Help > Limits page of the app and in `CHANGELOG.md`.
 
-**Install and run.** Python 3.10 or later. `pip install epimodelstudio`, or from a clone: `pip install -r requirements.txt` and run `start.sh` (Linux, macOS) or `start.bat` (Windows). See `START_HERE.md`.
+**Install and run.** Python 3.11 or later. `pip install epimodelstudio`, or from a clone: `pip install -r requirements.txt` and run `start.sh` (Linux, macOS) or `start.bat` (Windows). See `START_HERE.md`.
 
 **Tests.** `pip install -e ".[test]"` then `python -m pytest tests`. One browser test needs Playwright and is skipped or fails without it.
 
