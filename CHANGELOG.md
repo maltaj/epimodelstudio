@@ -1,5 +1,8 @@
 # Changes
 
+## Unreleased (branch fitting-v2)
+- Fix: the symbolic endemic-equilibrium solver could return a point that is not an equilibrium for a closed population. After the infected variables were divided out, an equation left with no state variable (for example -sigma*E) was dropped instead of being read as "no endemic solution", so a closed SEIR returned S = 0, E = gamma I / sigma with I free. The cross-check "Symbolic endemic equilibrium has zero vector field" failed (0/12) and the result was downgraded to NOT DECIDED. A closed SEIR now reports no endemic equilibrium and the check is skipped, as for a closed SIR. `ebola_legrand` (closed) had the same false solution, DERIVED but not an equilibrium (dE/dt non-zero), which the check did not catch; it now reports none. `siqr_adjusted` now gets its endemic equilibrium (vector field zero to 1e-20). Symbolic results for the other templates are unchanged; `siqs_standard` still depends on the time limit. Test: `tests/test_closed_endemic.py`.
+
 ## 0.11.3
 - Release files: MIT licence (`LICENSE`), `CITATION.cff`, README for the public repository, wider `.gitignore`. Evidence records no longer use first-person wording.
 This version joins two lines of work that both used the number 0.11.1: the one that renamed PROVED to DERIVED and added the sensitivity limit (0.11.1, 0.11.2 below), and the one that added two library models and the limit on the next-generation matrix.

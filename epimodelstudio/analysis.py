@@ -405,8 +405,14 @@ def _solve_elim(eqs, xs, inf):
         num = sp.numer(sp.together(sp.simplify(e)))
         if num == 0: continue
         const, facs = sp.factor_list(num)
-        keep = sp.Mul(*[f ** k for f, k in facs if f not in inf])
-        if keep != 1: rest.append(sp.expand(keep))
+        state = set(xs)
+        keep = sp.Mul(*[f ** k for f, k in facs if f not in inf and (f.free_symbols & state)])
+        if keep == 1:
+            # Only infected variables (and a non-zero constant) are left, so the equation cannot hold when every infected
+            # compartment is positive: there is no endemic solution on this branch. Dropping it would leave a free variable
+            # and return a point that is not an equilibrium (closed SEIR: S = 0, E = gamma I / sigma, I free).
+            return []
+        rest.append(sp.expand(keep))
     sols = sp.solve(rest, vars_, dict=True) if rest else [{}]
     out = []
     for sol in sols:
