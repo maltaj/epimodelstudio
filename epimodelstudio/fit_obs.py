@@ -1,0 +1,355 @@
+"""Observation model and likelihood for fitting (fitting, step 3).
+
+An observation model says how model quantities become the numbers in a data file:
+  quantity            a compartment (a stock, read at the time of the observation), `new_infections` (a flow, added up over the reporting
+                      period) or `cumulative_new_infections` (a running count since model time zero, plus an optional baseline);
+  reporting fraction  the share of the model quantity that appears in the data (fixed, or fitted);
+  noise               Poisson, negative binomial (variance mu + phi mu^2, phi fitted or fixed) or Gaussian on a stated scale (identity,
+                      square root or log(1 + y); sigma fitted or fixed, on that scale).
+The settings live in a fit specification (a plain dict, hashed with `spec_sha256`), not in the model file, so the same model can be fitted
+to different data without changing its hash.
+
+Conventions: new infections are the flows flagged as new infections that end in one population (a host-vector model needs the population
+named); the reporting period of a flow series is, by default, the regular spacing of the data and must be stated when the spacing is
+irregular; a row's time is the START of its reporting period (`anchor` "start", the default) or its END ("end"; rows whose period begins
+before model time zero are then left out and the result says so). Likelihoods on different scales or with different noise families are not
+comparable, so AIC may be compared only between fits with the same noise family and scale to the same data.
+"""
+import difflib
+import hashlib
+import json
+import math
+
+import numpy as np
+import sympy as sp
+from scipy.integrate import solve_ivp
+from scipy.special import gammaln
+
+from . import fit_data as FD
+from . import settings as ST
+from .metrics import populations
+from .units import OBS_SPECIAL, TIME_UNITS, UnitError
+
+NOISE = ("poisson", "negbin", "gaussian")
+SCALES = ("identity", "sqrt", "log1p")
+ANCHORS = ("start", "end")
+SERIES_KEYS = {"name", "noise", "reporting_fraction", "dispersion", "sigma", "scale", "interval", "anchor", "baseline", "population"}
+PARAM_FIELDS = {"value", "fit", "min", "max", "start"}
+DEFAULT_BOUNDS = {"reporting_fraction": (1e-6, 1.0), "dispersion": (0.0, 100.0), "sigma": (1e-8, 1e12)}
+TOL_INT = 1e-9
+
+
+class SpecError(ValueError):
+    """The fit specification cannot be used; the message says what to fix."""
+
+
+# ---------------------------------------------------------------------------------------------------- likelihood terms
+def _g(scale, x):
+    return x if scale == "identity" else np.sqrt(x) if scale == "sqrt" else np.log1p(x)
+
+
+def loglik_terms(noise, y, mu, dispersion=None, sigma=None, scale="identity"):
+    """Log-likelihood of each observation y given its expected value mu (arrays of equal length; mu is floored at settings.FIT mean_floor)."""
+    y = np.asarray(y, dtype=float)
+    mu = np.maximum(np.asarray(mu, dtype=float), ST.FIT["mean_floor"])
+    if noise == "poisson":
+        return y * np.log(mu) - mu - gammaln(y + 1)
+    if noise == "negbin":
+        phi = float(dispersion)
+        if phi < 1e-8:
+            return loglik_terms("poisson", y, mu)
+        k = 1.0 / phi                                       # size; variance mu + mu^2 / k
+        return gammaln(y + k) - gammaln(k) - gammaln(y + 1) + k * np.log(k / (k + mu)) + y * np.log(mu / (k + mu))
+    if noise == "gaussian":
+        s = float(sigma)
+        z, m = _g(scale, y), _g(scale, mu)
+        return -0.5 * np.log(2 * math.pi * s * s) - (z - m) ** 2 / (2 * s * s)
+    raise SpecError(f"Unknown noise {noise!r}.")
+
+
+# ---------------------------------------------------------------------------------------------------- the specification
+def _param(entry, key, default_start):
+    """One observation parameter as (value, fit, lo, hi, start)."""
+    lo0, hi0 = DEFAULT_BOUNDS[key]
+    if isinstance(entry, bool) or entry is None:
+        raise SpecError(f"{key} must be a number or an object such as {{\"value\": 0.3, \"fit\": true}}.")
+    if isinstance(entry, (int, float)):
+        entry = {"value": entry}
+    if not isinstance(entry, dict):
+        raise SpecError(f"{key} must be a number or an object, got {entry!r}.")
+    extra = sorted(set(entry) - PARAM_FIELDS)
+    if extra:
+        raise SpecError(f"{key}: unknown field {extra[0]!r}. Allowed: {', '.join(sorted(PARAM_FIELDS))}.")
+    fit = bool(entry.get("fit", False))
+    lo, hi = float(entry.get("min", lo0)), float(entry.get("max", hi0))
+    if not (lo < hi) or not math.isfinite(lo) or not math.isfinite(hi) or lo < 0 or (lo == 0 and key != "dispersion"):
+        raise SpecError(f"{key}: the bounds must be finite with {'0 <= min' if key == 'dispersion' else '0 < min'} < max, got min {lo:g} and max {hi:g}.")
+    if key == "reporting_fraction" and hi > 1:
+        raise SpecError(f"reporting_fraction: the upper bound cannot exceed 1, got {hi:g}.")
+    val = entry.get("value", entry.get("start", default_start))
+    start = float(entry.get("start", val))
+    for nm, v in (("value", val), ("start", start)):
+        if not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(float(v)):
+            raise SpecError(f"{key}: {nm} must be a finite number.")
+    val = float(val)
+    if not lo <= val <= hi or not lo <= start <= hi:
+        raise SpecError(f"{key}: the value {val:g} (start {start:g}) is outside the bounds [{lo:g}, {hi:g}].")
+    return dict(value=val, fit=fit, min=lo, max=hi, start=start)
+
+
+def clean_spec(spec, dataset):
+    """Validate a fit specification against a dataset and return the cleaned, complete form (every default written out)."""
+    if not isinstance(spec, dict) or set(spec) - {"series"}:
+        raise SpecError("The specification must be an object with a 'series' list.")
+    entries = spec.get("series")
+    if not isinstance(entries, list) or not entries:
+        raise SpecError("List at least one series in 'series'.")
+    names = [s["name"] for s in dataset.series]
+    out, seen = [], set()
+    for i, e in enumerate(entries, 1):
+        if not isinstance(e, dict):
+            raise SpecError(f"Series {i} must be an object.")
+        extra = sorted(set(e) - SERIES_KEYS)
+        if extra:
+            close = difflib.get_close_matches(extra[0], sorted(SERIES_KEYS), n=1)
+            raise SpecError(f"Series {i}: unknown field {extra[0]!r}" + (f" (did you mean {close[0]!r}?)" if close else "") + ".")
+        nm = e.get("name")
+        if nm not in names:
+            close = difflib.get_close_matches(str(nm), names, n=1)
+            raise SpecError(f"Series {i}: the data has no series {nm!r}." + (f" Did you mean {close[0]!r}?" if close else f" Series: {', '.join(names)}."))
+        if nm in seen:
+            raise SpecError(f"The series {nm!r} is listed twice.")
+        seen.add(nm)
+        noise = e.get("noise")
+        if noise not in NOISE:
+            raise SpecError(f"Series {nm!r}: 'noise' must be one of {', '.join(NOISE)}, got {noise!r}.")
+        c = dict(name=nm, noise=noise, reporting_fraction=_param(e.get("reporting_fraction", 1.0), "reporting_fraction", 1.0))
+        if noise == "negbin":
+            if "dispersion" not in e:
+                raise SpecError(f"Series {nm!r}: negative binomial noise needs 'dispersion' (phi: variance = mean + phi mean^2; 0 is Poisson).")
+            c["dispersion"] = _param(e["dispersion"], "dispersion", 0.1)
+        elif "dispersion" in e:
+            raise SpecError(f"Series {nm!r}: 'dispersion' only goes with negative binomial noise.")
+        if noise == "gaussian":
+            if "sigma" not in e:
+                raise SpecError(f"Series {nm!r}: Gaussian noise needs 'sigma', the standard deviation on the chosen scale.")
+            c["sigma"] = _param(e["sigma"], "sigma", 1.0)
+            c["scale"] = e.get("scale", "identity")
+            if c["scale"] not in SCALES:
+                raise SpecError(f"Series {nm!r}: 'scale' must be one of {', '.join(SCALES)}.")
+        elif "sigma" in e or "scale" in e:
+            raise SpecError(f"Series {nm!r}: 'sigma' and 'scale' only go with Gaussian noise.")
+        q = next(s["quantity"] for s in dataset.series if s["name"] == nm)
+        if q == "new_infections":
+            anchor = e.get("anchor", "start")
+            if anchor not in ANCHORS:
+                raise SpecError(f"Series {nm!r}: 'anchor' must be 'start' or 'end'.")
+            c["anchor"] = anchor
+            iv = e.get("interval")
+            if iv is not None:
+                if not isinstance(iv, dict) or set(iv) != {"value", "unit"} or iv["unit"] not in TIME_UNITS \
+                        or not isinstance(iv["value"], (int, float)) or isinstance(iv["value"], bool) or not iv["value"] > 0:
+                    raise SpecError(f"Series {nm!r}: 'interval' must look like {{\"value\": 1, \"unit\": \"week\"}} with a positive value.")
+                c["interval"] = dict(value=float(iv["value"]), unit=iv["unit"])
+        elif any(k in e for k in ("interval", "anchor")):
+            raise SpecError(f"Series {nm!r}: 'interval' and 'anchor' only go with new_infections (a count over a reporting period).")
+        if q in OBS_SPECIAL and "population" in e:
+            c["population"] = e["population"]
+        elif "population" in e:
+            raise SpecError(f"Series {nm!r} measures a compartment; 'population' only goes with new infections.")
+        if q == "cumulative_new_infections":
+            b = e.get("baseline", 0.0)
+            if not isinstance(b, (int, float)) or isinstance(b, bool) or not math.isfinite(b) or b < 0:
+                raise SpecError(f"Series {nm!r}: 'baseline' (cases before the first date) must be a number of at least 0.")
+            c["baseline"] = float(b)
+        elif "baseline" in e:
+            raise SpecError(f"Series {nm!r}: 'baseline' only goes with a cumulative series.")
+        out.append(c)
+    return dict(series=out)
+
+
+def spec_sha256(cleaned):
+    """SHA-256 of a cleaned specification (what was assumed about the observations)."""
+    body = json.dumps(cleaned, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(body.encode()).hexdigest()
+
+
+# ---------------------------------------------------------------------------------------------------- the likelihood
+class Likelihood:
+    """The log-likelihood of a dataset under a model and a fit specification. Build once, then call with parameter values:
+    `ll = Likelihood(model, dataset, spec); ll({"beta": 0.4, "cases:reporting_fraction": 0.3})`.
+    Keys of the argument are model parameter names and observation parameters named '<series>:reporting_fraction', '<series>:dispersion'
+    and '<series>:sigma'; anything not given keeps the model's value or the specification's value. Initial values stay as in the model.
+    Returns -inf when the model cannot be simulated at those values."""
+
+    def __init__(self, model, dataset, spec):
+        self.model, self.data = model, dataset
+        self.notes = list(dataset.validate_for_model(model))
+        self.spec = clean_spec(spec, dataset)
+        self.spec_sha256 = spec_sha256(self.spec)
+        t, tn = dataset.elapsed(model)
+        self.t, self.notes = np.asarray(t, dtype=float), self.notes + list(tn)
+        self._pops = populations(model)
+        self._series = [self._prepare(c) for c in self.spec["series"]]
+        xs = [model.x[c] for c in model.compartments]
+        ps = list(model.p.values())
+        self._f = sp.lambdify(xs + ps, [model.rhs[c] for c in model.compartments], "numpy")
+        inf = [(f, e) for f, e in zip(model.flows, model.fluxes) if f.infection]
+        self._groups = []
+        for s in self._series:
+            if s["group_key"] is not None and s["group_key"] not in self._groups:
+                self._groups.append(s["group_key"])
+        self._fl = [sp.lambdify(xs + ps, sum([e for f, e in inf if g is None or f.dst in g] or [0]), "numpy")
+                    for g in (None if k == "all" else k for k in self._groups)]
+        needed = [np.array([0.0])] + [s["times"] for s in self._series if s["times"] is not None]
+        self.grid = np.unique(np.concatenate(needed))
+        for s in self._series:
+            if s["times"] is not None:
+                s["idx"] = np.searchsorted(self.grid, s["times"])
+        self.n_observations = int(sum(s["active"].sum() for s in self._series))
+
+    # ---- set-up
+    def _prepare(self, c):
+        m, ds = self.model, self.data
+        ser = next(s for s in ds.series if s["name"] == c["name"])
+        y = np.array([np.nan if v is None else v for v in ser["values"]], dtype=float)
+        q = ser["quantity"]
+        active = ~np.isnan(y)
+        if c["noise"] in ("poisson", "negbin") and np.any(np.abs(y[active] - np.round(y[active])) > TOL_INT):
+            raise SpecError(f"Series {c['name']!r} has values that are not whole numbers, so {c['noise']} noise cannot be used. "
+                            "Use Gaussian noise, or check the column.")
+        s = dict(spec=c, y=y, q=q, active=active, group_key=None, times=None, idx=None, lower=None)
+        if q == "new_infections":
+            s["group_key"] = self._group(c, q)
+            period = self._period(c)
+            lo = self.t - period if c["anchor"] == "end" else self.t.copy()
+            hi = self.t.copy() if c["anchor"] == "end" else self.t + period
+            early = lo < -1e-12
+            if (early & active).any():
+                self.notes.append(f"{c['name']}: {int((early & active).sum())} row(s) whose reporting period starts before model time zero are left out.")
+            s["active"] = active & ~early
+            s["lo"], s["hi"] = np.maximum(lo, 0.0), hi
+            s["times"] = np.concatenate([s["lo"], s["hi"]])
+            s["period"] = period
+        elif q == "cumulative_new_infections":
+            s["group_key"] = self._group(c, q)
+            s["times"] = self.t.copy()
+            if active.any() and np.nanmin(y[active]) > 0 and c.get("baseline", 0.0) == 0:
+                self.notes.append(f"{c['name']}: the first cumulative count is above zero but the baseline is 0; the model counts from time zero. "
+                                  "Set 'baseline' to the count before the first date.")
+        else:
+            s["times"] = self.t.copy()
+        s["n"] = len(y)
+        return s
+
+    def _group(self, c, q):
+        m = self.model
+        pop = c.get("population")
+        if pop is not None and pop not in m.compartments:
+            raise SpecError(f"Series {c['name']!r}: 'population' must be a compartment of the model, got {pop!r}.")
+        if len(self._pops) > 1:
+            if pop is None:
+                raise SpecError(f"Series {c['name']!r}: the model has {len(self._pops)} populations ({'; '.join(', '.join(g) for g in self._pops)}). "
+                                "Name one compartment of the population whose new infections were counted in 'population'.")
+            g = next((g for g in self._pops if pop in g), None)
+            if g is None:
+                raise SpecError(f"Series {c['name']!r}: {pop!r} is not in a population of individuals.")
+            return tuple(g)
+        if pop is not None and self._pops and pop not in self._pops[0]:
+            raise SpecError(f"Series {c['name']!r}: {pop!r} is not in the population of individuals.")
+        return tuple(self._pops[0]) if self._pops else "all"
+
+    def _period(self, c):
+        tu = self.model.time_unit
+        iv = c.get("interval")
+        if iv is not None:
+            return iv["value"] * TIME_UNITS[iv["unit"]] / TIME_UNITS[tu]
+        gaps = np.diff(self.t)
+        med = float(np.median(gaps))
+        if np.any(np.abs(gaps - med) > ST.FIT["regular_spacing_tol"] * med):
+            raise SpecError(f"Series {c['name']!r}: the observations are not evenly spaced, so the reporting period cannot be read from the "
+                            "data. Give 'interval' (for example {\"value\": 1, \"unit\": \"week\"}).")
+        return med
+
+    # ---- simulation and prediction
+    def simulate(self, theta=None):
+        """States and running new-infection counts on the time grid. Returns (states, counts) with shapes (n_comp, n_t) and (n_groups, n_t),
+        or None when the integration fails."""
+        m = self.model
+        theta = theta or {}
+        unknown = [k for k in theta if k not in m.parameters and k not in self.obs_keys()]
+        if unknown:
+            close = difflib.get_close_matches(unknown[0], list(m.parameters) + self.obs_keys(), n=1)
+            raise SpecError(f"Unknown parameter {unknown[0]!r}." + (f" Did you mean {close[0]!r}?" if close else ""))
+        pv = [float(theta.get(k, m.parameters[k])) for k in m.p]
+        n, ng = len(m.compartments), len(self._fl)
+
+        def rhs(t, y):
+            d = np.array(self._f(*y[:n], *pv), dtype=float)
+            return np.concatenate([d, [float(fl(*y[:n], *pv)) for fl in self._fl]]) if ng else d
+        y0 = [m.init[c] for c in m.compartments] + [0.0] * ng
+        try:
+            s = solve_ivp(rhs, (0.0, float(self.grid[-1])), y0, method=ST.FIT["method"], t_eval=self.grid, rtol=ST.FIT["rtol"], atol=ST.FIT["atol"])
+        except (ValueError, FloatingPointError, OverflowError):
+            return None
+        if not s.success or not np.all(np.isfinite(s.y)):
+            return None
+        return s.y[:n], s.y[n:]
+
+    def obs_keys(self):
+        keys = []
+        for c in self.spec["series"]:
+            keys += [f"{c['name']}:{k}" for k in ("reporting_fraction", "dispersion", "sigma") if k in c]
+        return keys
+
+    def obs_value(self, c, key, theta):
+        return float(theta.get(f"{c['name']}:{key}", c[key]["value"]))
+
+    def predict(self, theta=None):
+        """Expected observed values for every series (reporting fraction applied), as {name: array with NaN where no prediction applies},
+        or None when the model cannot be simulated."""
+        theta = theta or {}
+        sim = self.simulate(theta)
+        if sim is None:
+            return None
+        states, counts = sim
+        out = {}
+        for s in self._series:
+            c = s["spec"]
+            rho = self.obs_value(c, "reporting_fraction", theta)
+            if s["q"] == "new_infections":
+                gi = self._groups.index(s["group_key"])
+                n = s["n"]
+                mean = counts[gi][s["idx"][n:]] - counts[gi][s["idx"][:n]]
+            elif s["q"] == "cumulative_new_infections":
+                gi = self._groups.index(s["group_key"])
+                out[c["name"]] = c.get("baseline", 0.0) + rho * np.maximum(counts[gi][s["idx"]], 0.0)
+                continue
+            else:
+                mean = states[self.model.compartments.index(s["q"])][s["idx"]]
+            out[c["name"]] = rho * np.maximum(mean, 0.0)
+        return out
+
+    def terms(self, theta=None):
+        """Log-likelihood terms per series: {name: array, NaN where the row is missing or left out}; None when the model cannot be simulated."""
+        theta = theta or {}
+        pred = self.predict(theta)
+        if pred is None:
+            return None
+        out = {}
+        for s in self._series:
+            c = s["spec"]
+            t = np.full(s["n"], np.nan)
+            a = s["active"]
+            t[a] = loglik_terms(c["noise"], s["y"][a], pred[c["name"]][a],
+                                dispersion=self.obs_value(c, "dispersion", theta) if "dispersion" in c else None,
+                                sigma=self.obs_value(c, "sigma", theta) if "sigma" in c else None, scale=c.get("scale", "identity"))
+            out[c["name"]] = t
+        return out
+
+    def __call__(self, theta=None):
+        t = self.terms(theta)
+        if t is None:
+            return -math.inf
+        total = float(sum(np.nansum(v) for v in t.values()))
+        return total if math.isfinite(total) else -math.inf
