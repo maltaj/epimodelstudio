@@ -63,7 +63,7 @@ def test_a_zero_mean_with_positive_data_is_very_unlikely_not_infinite():
 def test_weekly_incidence_equals_the_fall_in_S():
     m = sir_model()
     t_obs = [7.0 * i for i in range(8)]
-    ll = FO.Likelihood(m, dataset([5] * 8), dict(series=[dict(name="cases", noise="poisson")]))
+    ll = FO.Likelihood(m, dataset([5] * 8), dict(series=[dict(name="cases", anchor="start", noise="poisson")]))
     mu = ll.predict()["cases"]
     S, _ = truth_S(m, t_obs + [t + 7 for t in t_obs])
     expected = [S[a] - S[a + 7] for a in t_obs]
@@ -73,9 +73,9 @@ def test_weekly_incidence_equals_the_fall_in_S():
 
 def test_reporting_fraction_scales_the_mean_and_theta_overrides_it():
     m = sir_model()
-    spec = dict(series=[dict(name="cases", noise="poisson", reporting_fraction=0.25)])
+    spec = dict(series=[dict(name="cases", anchor="start", noise="poisson", reporting_fraction=0.25)])
     ll = FO.Likelihood(m, dataset([5] * 8), spec)
-    base = FO.Likelihood(m, dataset([5] * 8), dict(series=[dict(name="cases", noise="poisson")])).predict()["cases"]
+    base = FO.Likelihood(m, dataset([5] * 8), dict(series=[dict(name="cases", anchor="start", noise="poisson")])).predict()["cases"]
     np.testing.assert_allclose(ll.predict()["cases"], 0.25 * base, rtol=1e-9)
     np.testing.assert_allclose(ll.predict({"cases:reporting_fraction": 0.5})["cases"], 0.5 * base, rtol=1e-9)
 
@@ -108,7 +108,7 @@ def test_anchor_end_leaves_out_rows_that_start_before_time_zero():
 
 def test_missing_values_are_skipped():
     m = sir_model()
-    spec = dict(series=[dict(name="cases", noise="poisson")])
+    spec = dict(series=[dict(name="cases", anchor="start", noise="poisson")])
     full = FO.Likelihood(m, dataset([5, 8, 12, 20, 33, 50, 70, 90]), spec)
     gap = FO.Likelihood(m, dataset([5, 8, None, 20, 33, 50, 70, 90]), spec)
     assert gap.n_observations == 7
@@ -120,8 +120,8 @@ def test_irregular_spacing_needs_an_interval_and_gives_the_period_asked():
     dates = ["2020-03-02", "2020-03-09", "2020-03-30", "2020-04-06"]
     ds = dataset([5, 8, 33, 50], dates=dates)
     with pytest.raises(FO.SpecError, match="not evenly spaced"):
-        FO.Likelihood(m, ds, dict(series=[dict(name="cases", noise="poisson")]))
-    ll = FO.Likelihood(m, ds, dict(series=[dict(name="cases", noise="poisson", interval=dict(value=1, unit="week"))]))
+        FO.Likelihood(m, ds, dict(series=[dict(name="cases", anchor="start", noise="poisson")]))
+    ll = FO.Likelihood(m, ds, dict(series=[dict(name="cases", anchor="start", noise="poisson", interval=dict(value=1, unit="week"))]))
     S, _ = truth_S(m, [0, 7, 28, 35, 7, 14, 35, 42])
     np.testing.assert_allclose(ll.predict()["cases"], [S[0] - S[7], S[7] - S[14], S[28] - S[35], S[35] - S[42]], rtol=1e-6)
 
@@ -131,16 +131,16 @@ def test_host_vector_model_needs_the_population_named():
     m.declare(time_unit="day")
     ds = dataset([5, 8, 12, 20, 33, 50, 70, 90])
     with pytest.raises(FO.SpecError, match="2 populations"):
-        FO.Likelihood(m, ds, dict(series=[dict(name="cases", noise="poisson")]))
-    h = FO.Likelihood(m, ds, dict(series=[dict(name="cases", noise="poisson", population="Ih")])).predict()["cases"]
-    v = FO.Likelihood(m, ds, dict(series=[dict(name="cases", noise="poisson", population="Iv")])).predict()["cases"]
+        FO.Likelihood(m, ds, dict(series=[dict(name="cases", anchor="start", noise="poisson")]))
+    h = FO.Likelihood(m, ds, dict(series=[dict(name="cases", anchor="start", noise="poisson", population="Ih")])).predict()["cases"]
+    v = FO.Likelihood(m, ds, dict(series=[dict(name="cases", anchor="start", noise="poisson", population="Iv")])).predict()["cases"]
     assert np.all(h >= 0) and np.all(v >= 0) and not np.allclose(h, v)
 
 
 # ---------------------------------------------------------------------------------------------- the likelihood as a function of parameters
 def test_likelihood_peaks_at_the_true_value_for_simulated_data():
     m = sir_model()
-    spec = dict(series=[dict(name="cases", noise="negbin", dispersion=0.02, reporting_fraction=0.4)])
+    spec = dict(series=[dict(name="cases", anchor="start", noise="negbin", dispersion=0.02, reporting_fraction=0.4)])
     mu = FO.Likelihood(m, dataset([1] * 8), spec).predict()["cases"]
     rng = np.random.default_rng(3)
     k = 1 / 0.02
@@ -155,7 +155,7 @@ def test_likelihood_peaks_at_the_true_value_for_simulated_data():
 
 def test_failure_gives_minus_infinity_and_unknown_names_are_refused():
     m = sir_model()
-    ll = FO.Likelihood(m, dataset([5] * 8), dict(series=[dict(name="cases", noise="poisson")]))
+    ll = FO.Likelihood(m, dataset([5] * 8), dict(series=[dict(name="cases", anchor="start", noise="poisson")]))
     assert ll({"beta": float("nan")}) == -math.inf
     with pytest.raises(FO.SpecError, match="Did you mean 'beta'"):
         ll({"bta": 0.4})
@@ -167,34 +167,34 @@ def test_failure_gives_minus_infinity_and_unknown_names_are_refused():
 def test_spec_is_completed_hashed_and_stable():
     m = sir_model()
     ds = dataset([5] * 8)
-    a = FO.Likelihood(m, ds, dict(series=[dict(name="cases", noise="negbin", dispersion=dict(fit=True), reporting_fraction=dict(fit=True, min=0.1))]))
+    a = FO.Likelihood(m, ds, dict(series=[dict(name="cases", anchor="start", noise="negbin", dispersion=dict(fit=True), reporting_fraction=dict(fit=True, min=0.1))]))
     c = a.spec["series"][0]
     assert c["dispersion"]["fit"] and c["dispersion"]["min"] == 0.0 and c["reporting_fraction"]["min"] == 0.1 and c["anchor"] == "start"
-    b = FO.Likelihood(m, ds, dict(series=[dict(name="cases", noise="negbin", dispersion=dict(fit=True), reporting_fraction=dict(fit=True, min=0.1))]))
+    b = FO.Likelihood(m, ds, dict(series=[dict(name="cases", anchor="start", noise="negbin", dispersion=dict(fit=True), reporting_fraction=dict(fit=True, min=0.1))]))
     assert a.spec_sha256 == b.spec_sha256 and len(a.spec_sha256) == 64
-    other = FO.Likelihood(m, ds, dict(series=[dict(name="cases", noise="negbin", dispersion=dict(fit=True), reporting_fraction=dict(fit=True, min=0.2))]))
+    other = FO.Likelihood(m, ds, dict(series=[dict(name="cases", anchor="start", noise="negbin", dispersion=dict(fit=True), reporting_fraction=dict(fit=True, min=0.2))]))
     assert other.spec_sha256 != a.spec_sha256
     assert a.obs_keys() == ["cases:reporting_fraction", "cases:dispersion"]
 
 
 @pytest.mark.parametrize("spec, msg", [
     (dict(series=[dict(name="case", noise="poisson")]), "Did you mean 'cases'"),
-    (dict(series=[dict(name="cases", noise="binomial")]), "must be one of"),
-    (dict(series=[dict(name="cases", noise="negbin")]), "needs 'dispersion'"),
-    (dict(series=[dict(name="cases", noise="gaussian")]), "needs 'sigma'"),
-    (dict(series=[dict(name="cases", noise="poisson", sigma=1.0)]), "only go with Gaussian"),
-    (dict(series=[dict(name="cases", noise="poisson", dispersion=0.1)]), "only goes with negative binomial"),
-    (dict(series=[dict(name="cases", noise="poisson", reporting_fraction=1.5)]), "outside the bounds"),
-    (dict(series=[dict(name="cases", noise="poisson", reporting_fraction=dict(fit=True, max=2))]), "cannot exceed 1"),
-    (dict(series=[dict(name="cases", noise="poisson", reporting_fraction=dict(fit=True, min=0.5, max=0.2))]), "bounds must"),
+    (dict(series=[dict(name="cases", anchor="start", noise="binomial")]), "must be one of"),
+    (dict(series=[dict(name="cases", anchor="start", noise="negbin")]), "needs 'dispersion'"),
+    (dict(series=[dict(name="cases", anchor="start", noise="gaussian")]), "needs 'sigma'"),
+    (dict(series=[dict(name="cases", anchor="start", noise="poisson", sigma=1.0)]), "only go with Gaussian"),
+    (dict(series=[dict(name="cases", anchor="start", noise="poisson", dispersion=0.1)]), "only goes with negative binomial"),
+    (dict(series=[dict(name="cases", anchor="start", noise="poisson", reporting_fraction=1.5)]), "outside the bounds"),
+    (dict(series=[dict(name="cases", anchor="start", noise="poisson", reporting_fraction=dict(fit=True, max=2))]), "cannot exceed 1"),
+    (dict(series=[dict(name="cases", anchor="start", noise="poisson", reporting_fraction=dict(fit=True, min=0.5, max=0.2))]), "bounds must"),
     (dict(series=[dict(name="cases", noise="poisson", anchor="middle")]), "'start' or 'end'"),
-    (dict(series=[dict(name="cases", noise="poisson", interval=dict(value=0, unit="week"))]), "positive value"),
-    (dict(series=[dict(name="cases", noise="poisson", interval=dict(value=1, unit="fortnight"))]), "positive value"),
-    (dict(series=[dict(name="cases", noise="poisson", baseline=3)]), "only goes with a cumulative"),
-    (dict(series=[dict(name="cases", noise="poisson", colour="red")]), "unknown field"),
-    (dict(series=[dict(name="cases", noise="poisson"), dict(name="cases", noise="poisson")]), "twice"),
+    (dict(series=[dict(name="cases", anchor="start", noise="poisson", interval=dict(value=0, unit="week"))]), "positive value"),
+    (dict(series=[dict(name="cases", anchor="start", noise="poisson", interval=dict(value=1, unit="fortnight"))]), "positive value"),
+    (dict(series=[dict(name="cases", anchor="start", noise="poisson", baseline=3)]), "only goes with a cumulative"),
+    (dict(series=[dict(name="cases", anchor="start", noise="poisson", colour="red")]), "unknown field"),
+    (dict(series=[dict(name="cases", anchor="start", noise="poisson"), dict(name="cases", anchor="start", noise="poisson")]), "twice"),
     (dict(series=[]), "at least one"),
-    (dict(series=[dict(name="cases", noise="poisson")], extra=1), "must be an object"),
+    (dict(series=[dict(name="cases", anchor="start", noise="poisson")], extra=1), "must be an object"),
 ])
 def test_spec_refusals_with_a_reason(spec, msg):
     with pytest.raises(FO.SpecError, match=msg):
@@ -204,9 +204,49 @@ def test_spec_refusals_with_a_reason(spec, msg):
 def test_counts_noise_refuses_non_integer_data_and_series_must_fit_the_model():
     m = sir_model()
     with pytest.raises(FO.SpecError, match="not whole numbers"):
-        FO.Likelihood(m, dataset([5.5] * 8), dict(series=[dict(name="cases", noise="poisson")]))
-    FO.Likelihood(m, dataset([5.5] * 8), dict(series=[dict(name="cases", noise="gaussian", sigma=2.0)]))
+        FO.Likelihood(m, dataset([5.5] * 8), dict(series=[dict(name="cases", anchor="start", noise="poisson")]))
+    FO.Likelihood(m, dataset([5.5] * 8), dict(series=[dict(name="cases", anchor="start", noise="gaussian", sigma=2.0)]))
     with pytest.raises(FD.DataError, match="not a compartment"):
-        FO.Likelihood(m, dataset([5] * 8, quantity="Infectious"), dict(series=[dict(name="cases", noise="poisson")]))
+        FO.Likelihood(m, dataset([5] * 8, quantity="Infectious"), dict(series=[dict(name="cases", anchor="start", noise="poisson")]))
     with pytest.raises(FD.DataError, match="not declared"):
-        FO.Likelihood(E.TEMPLATES["sir_closed"](), dataset([5] * 8), dict(series=[dict(name="cases", noise="poisson")]))
+        FO.Likelihood(E.TEMPLATES["sir_closed"](), dataset([5] * 8), dict(series=[dict(name="cases", anchor="start", noise="poisson")]))
+
+
+# ---------------------------------------------------------------------------------------------- the anchor must be stated (18 Dec 2026)
+def test_a_new_infection_series_has_no_default_anchor():
+    with pytest.raises(FO.SpecError, match=r"no default"):
+        FO.Likelihood(sir_model(), dataset([5] * 8), dict(series=[dict(name="cases", noise="poisson")]))
+    with pytest.raises(FO.SpecError, match="no default"):                           # the refusal says what both words mean
+        FO.Likelihood(sir_model(), dataset([5] * 8), dict(series=[dict(name="cases", noise="poisson")]))
+
+
+def test_stocks_and_cumulative_series_need_no_anchor():
+    FO.Likelihood(sir_model(), dataset([5] * 8, "I"), dict(series=[dict(name="cases", noise="poisson")]))
+    FO.Likelihood(sir_model(), dataset(list(range(1, 9)), "cumulative_new_infections"), dict(series=[dict(name="cases", noise="poisson")]))
+
+
+def test_the_two_anchors_give_different_likelihoods_for_the_same_data():
+    y = [5, 9, 20, 40, 80, 150, 250, 300]
+    a = FO.Likelihood(sir_model(), dataset(y), dict(series=[dict(name="cases", noise="poisson", anchor="start")]))({})
+    b = FO.Likelihood(sir_model(), dataset(y), dict(series=[dict(name="cases", noise="poisson", anchor="end")]))({})
+    assert a != b and math.isfinite(a) and math.isfinite(b)
+
+
+def test_the_reading_says_in_words_what_a_row_means():
+    ll = FO.Likelihood(sir_model(), dataset([5] * 8), dict(series=[dict(name="cases", noise="poisson", anchor="start")]))
+    r = ll.reading()[0]
+    assert r["anchor"] == "start" and r["period"] == pytest.approx(7.0)
+    assert "row 2020-03-02 = new infections in the 7 days starting on that date" in r["text"]
+    ll = FO.Likelihood(sir_model(), dataset([5] * 8), dict(series=[dict(name="cases", noise="poisson", anchor="end")]))
+    assert "7 days ending on that date" in ll.reading()[0]["text"] and "left out" in ll.reading()[0]["text"]
+    st = FO.Likelihood(sir_model(), dataset([5] * 8, "I"), dict(series=[dict(name="cases", noise="poisson")])).reading()[0]
+    assert "snapshot" in st["text"] and st["anchor"] is None
+
+
+def test_the_reading_reports_the_filter_and_missing_values():
+    text = "date,province,v\n" + "".join(f"{d},{p},{(i + 1) * 3 if not (p == 'A' and i == 2) else 'NA'}\n" for i, d in enumerate(DATES) for p in "AB")
+    ds = FD.load_csv(text, dict(time="date", series=[dict(column="v", name="cases", quantity="new_infections")], filter=dict(column="province", value="A")))
+    ll = FO.Likelihood(sir_model(), ds, dict(series=[dict(name="cases", noise="poisson", anchor="start")]))
+    texts = [r["text"] for r in ll.reading()]
+    assert any("province = A" in t and "8 of 16 rows" in t for t in texts)
+    assert any("never treated as zero" in t for t in texts)

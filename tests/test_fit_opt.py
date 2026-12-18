@@ -33,7 +33,7 @@ def synth(truth_model, spec, theta=None, seed=3, phi=0.02):
     return to_dataset([int(v) for v in y])
 
 
-SPEC = dict(series=[dict(name="cases", noise="negbin", dispersion=0.02, reporting_fraction=0.4)])
+SPEC = dict(series=[dict(name="cases", anchor="start", noise="negbin", dispersion=0.02, reporting_fraction=0.4)])
 DATA = synth(sir_model(), SPEC)
 
 
@@ -58,7 +58,7 @@ def test_default_scales():
     ll = likelihood()
     frees, _ = OPT.clean_settings(dict(parameters={"beta": dict(min=0.01, max=10, start=0.5), "gamma": dict(min=0.1, max=0.5, start=0.2)}), ll)
     assert [f.scale for f in frees] == ["log", "linear"]
-    spec = dict(series=[dict(name="cases", noise="negbin", dispersion=dict(fit=True), reporting_fraction=dict(fit=True, min=0.01, max=1, start=0.3))])
+    spec = dict(series=[dict(name="cases", anchor="start", noise="negbin", dispersion=dict(fit=True), reporting_fraction=dict(fit=True, min=0.01, max=1, start=0.3))])
     frees, _ = OPT.clean_settings(dict(parameters={"beta": dict(min=0.1, max=2, start=0.5)}), likelihood(spec=spec))
     assert [(f.key, f.kind, f.scale) for f in frees][1:] == [("cases:reporting_fraction", "observation", "linear"), ("cases:dispersion", "observation", "linear")]
 
@@ -81,7 +81,7 @@ def test_recovers_two_parameters():
 
 
 def test_fits_the_reporting_fraction_when_beta_is_known():
-    spec = dict(series=[dict(name="cases", noise="negbin", dispersion=0.02, reporting_fraction=dict(fit=True, min=0.05, max=1.0, start=0.8))])
+    spec = dict(series=[dict(name="cases", anchor="start", noise="negbin", dispersion=0.02, reporting_fraction=dict(fit=True, min=0.05, max=1.0, start=0.8))])
     r = OPT.fit(likelihood(spec=spec), dict(n_starts=3, seed=1))
     assert r.theta["cases:reporting_fraction"] == pytest.approx(0.4, rel=0.05)
 

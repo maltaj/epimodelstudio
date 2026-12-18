@@ -11,8 +11,9 @@ to different data without changing its hash.
 
 Conventions: new infections are the flows flagged as new infections that end in one population (a host-vector model needs the population
 named); the reporting period of a flow series is, by default, the regular spacing of the data and must be stated when the spacing is
-irregular; a row's time is the START of its reporting period (`anchor` "start", the default) or its END ("end"; rows whose period begins
-before model time zero are then left out and the result says so). Likelihoods on different scales or with different noise families are not
+irregular; a row's time is the START of its reporting period (`anchor` "start") or its END ("end"; rows whose period begins before
+model time zero are then left out and the result says so). The anchor of a new-infection series has NO default: the researcher must state it
+(decision 18 Dec 2026), and `Likelihood.reading()` says in words how each row was read so that it can be confirmed. Likelihoods on different scales or with different noise families are not
 comparable, so AIC may be compared only between fits with the same noise family and scale to the same data.
 """
 import difflib
@@ -141,7 +142,12 @@ def clean_spec(spec, dataset):
             raise SpecError(f"Series {nm!r}: 'sigma' and 'scale' only go with Gaussian noise.")
         q = next(s["quantity"] for s in dataset.series if s["name"] == nm)
         if q == "new_infections":
-            anchor = e.get("anchor", "start")
+            anchor = e.get("anchor")
+            if anchor is None:
+                raise SpecError(f"Series {nm!r} counts new infections over a reporting period, so say what a row's date means: 'anchor' \"start\" "
+                                "(the date is the first day of the period, for example a week beginning on that Monday) or \"end\" (the date is the "
+                                "last day, for example a week ending on that Sunday or the day a report was issued). A shift of one period gives "
+                                "a fit that looks fine and is wrong, so there is no default.")
             if anchor not in ANCHORS:
                 raise SpecError(f"Series {nm!r}: 'anchor' must be 'start' or 'end'.")
             c["anchor"] = anchor
@@ -270,6 +276,43 @@ class Likelihood:
             raise SpecError(f"Series {c['name']!r}: the observations are not evenly spaced, so the reporting period cannot be read from the "
                             "data. Give 'interval' (for example {\"value\": 1, \"unit\": \"week\"}).")
         return med
+
+    def reading(self):
+        """How each series was read, in plain words, for the researcher to confirm before fitting (the interface shows these sentences).
+        Returns a list of dicts: name, text, and for new-infection series the reporting period and the anchor."""
+        out, tu = [], self.model.time_unit
+        first, last = self.data.time[0], self.data.time[-1]
+        for s in self._series:
+            c, q = s["spec"], s["q"]
+            if q == "new_infections":
+                per = s["period"]
+                days = per * TIME_UNITS[tu] if tu in TIME_UNITS else None
+                span = (f"{days:g} days" if days is not None else f"{per:g} {tu}")
+                how = "starting on" if c["anchor"] == "start" else "ending on"
+                text = (f"{c['name']}: row {first} = new infections in the {span} {how} that date (the last row, {last}, the {span} {how} {last}). "
+                        "Each count is compared with the model's new infections over that period.")
+                if c["anchor"] == "end":
+                    text += " Rows whose period would start before the first date are left out."
+                out.append(dict(name=c["name"], text=text, anchor=c["anchor"], period=per, time_unit=tu))
+            elif q == "cumulative_new_infections":
+                out.append(dict(name=c["name"], text=f"{c['name']}: row {first} = total new infections from the start up to that date, plus a baseline of "
+                                f"{c.get('baseline', 0.0):g}.", anchor=None, period=None, time_unit=tu))
+            else:
+                out.append(dict(name=c["name"], text=f"{c['name']}: row {first} = the number in compartment {q} on that date (a snapshot, not a count over a period).",
+                                anchor=None, period=None, time_unit=tu))
+        r = getattr(self.data, "reading", None)
+        if r:
+            bits = [f"{f['column']} = {f['value']}" for f in r.get("filters", [])]
+            if bits:
+                out.append(dict(name="(file)", text=f"Only rows with {' and '.join(bits)} were used: {r['rows_used']} of {r['rows_in_file']} rows "
+                                f"({r['rows_left_out_by_filter']} left out by the filter).", anchor=None, period=None, time_unit=tu))
+            if "sum_over" in r:
+                out.append(dict(name="(file)", text=f"Counts were added up over {len(r['sum_over']['groups'])} groups of {r['sum_over']['column']} "
+                                f"({', '.join(r['sum_over']['groups'])}).", anchor=None, period=None, time_unit=tu))
+        for n in self.data.notes:
+            if "missing" in n:
+                out.append(dict(name="(file)", text=n + " Missing values are skipped; they are never treated as zero.", anchor=None, period=None, time_unit=tu))
+        return out
 
     # ---- simulation and prediction
     def simulate(self, theta=None):

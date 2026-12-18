@@ -157,3 +157,82 @@ def test_series_must_match_the_model():
 def test_a_model_without_a_time_unit_cannot_convert_the_times():
     with pytest.raises(D.DataError, match="not declared"):
         D.load_csv(CSV, MAP).elapsed(E.TEMPLATES["seir_demography"]())
+
+
+# ---------------------------------------------------------------------------------------------- long format (18 Dec 2026)
+LONG = ("date,province,indicator,value,note\n"
+        "2020-03-02,A,cases,5,x\n2020-03-02,A,deaths,1,x\n2020-03-02,B,cases,7,x\n2020-03-02,B,deaths,2,x\n"
+        "2020-03-09,A,cases,6,x\n2020-03-09,A,deaths,1,x\n2020-03-09,B,cases,9,x\n2020-03-09,B,deaths,0,x\n")
+LONG3 = LONG + "2020-03-16,A,cases,8,x\n2020-03-16,A,deaths,2,x\n2020-03-16,B,cases,11,x\n2020-03-16,B,deaths,1,x\n"
+CASES = dict(column="value", name="cases", quantity="new_infections")
+
+
+def test_a_repeated_date_explains_that_the_file_is_long_and_names_the_columns():
+    with pytest.raises(D.DataError, match=r"long-format.*'province'.*'indicator'.*filter"):
+        D.load_csv(LONG, dict(time="date", series=[CASES]))
+
+
+def test_filter_keeps_one_group_and_records_what_was_left_out():
+    ds = D.load_csv(LONG, dict(time="date", series=[CASES],
+                                filter=[dict(column="province", value="B"), dict(column="indicator", value="cases")]))
+    assert ds.series[0]["values"] == [7.0, 9.0]
+    r = ds.reading
+    assert (r["rows_in_file"], r["rows_used"], r["rows_left_out_by_filter"]) == (8, 2, 6)
+    assert r["filters"] == [dict(column="province", value="B"), dict(column="indicator", value="cases")]
+    assert ds.columns_dropped == 1                                               # 'note'
+
+
+def test_how_a_long_file_was_read_changes_the_data_checksum_and_survives_a_round_trip():
+    a = D.load_csv(LONG, dict(time="date", series=[CASES], filter=[dict(column="province", value="A"), dict(column="indicator", value="cases")]))
+    b = D.load_csv(LONG.replace("A,cases,5", "A,cases,5").replace("B,cases,7", "B,cases,5"),
+                    dict(time="date", series=[CASES], filter=[dict(column="province", value="B"), dict(column="indicator", value="cases")]))
+    assert a.series[0]["values"] == [5.0, 6.0] and b.series[0]["values"] == [5.0, 9.0]
+    c = D.load_csv("date,value\n2020-03-02,5\n2020-03-09,6\n", dict(time="date", series=[CASES]))
+    assert c.series[0]["values"] == a.series[0]["values"] and c.data_sha256 != a.data_sha256   # same numbers, different reading
+    back = D.Dataset.from_dict(json.loads(json.dumps(a.to_dict())))
+    assert back.reading == a.reading and back.data_sha256 == a.data_sha256
+
+
+def test_indicator_column_gives_one_series_per_indicator_and_missing_is_not_zero():
+    text = LONG3.replace("2020-03-09,A,deaths,1,x\n", "")
+    ds = D.load_csv(text, dict(time="date", filter=dict(column="province", value="A"), indicator=dict(column="indicator", value_column="value"),
+                                series=[dict(indicator="cases", quantity="new_infections"), dict(indicator="deaths", quantity="R")]))
+    assert [s["name"] for s in ds.series] == ["cases", "deaths"]
+    assert ds.series[1]["values"] == [1.0, None, 2.0]
+    assert any("never as zero" in n for n in ds.notes)
+    with pytest.raises(D.DataError, match="Did you mean 'deaths'"):
+        D.load_csv(LONG, dict(time="date", filter=dict(column="province", value="A"), indicator=dict(column="indicator", value_column="value"),
+                               series=[dict(indicator="death", quantity="R")]))
+
+
+def test_sum_needs_the_groups_confirmed_exactly_and_every_group_on_every_date():
+    m = dict(time="date", series=[CASES], filter=dict(column="indicator", value="cases"))
+    ok = D.load_csv(LONG, dict(m, sum_over=dict(column="province", groups=["A", "B"])))
+    assert ok.series[0]["values"] == [12.0, 15.0] and ok.reading["sum_over"]["groups"] == ["A", "B"]
+    with pytest.raises(D.DataError, match="you confirmed A"):
+        D.load_csv(LONG, dict(m, sum_over=dict(column="province", groups=["A"])))
+    total = LONG + "2020-03-02,Total,cases,12,x\n2020-03-09,Total,cases,15,x\n"
+    with pytest.raises(D.DataError, match="such as a total"):                   # a national row next to its provinces is never added in silently
+        D.load_csv(total, dict(m, sum_over=dict(column="province", groups=["A", "B"])))
+    gap = LONG.replace("2020-03-09,B,cases,9,x\n", "")
+    with pytest.raises(D.DataError, match="no row for B"):
+        D.load_csv(gap, dict(m, sum_over=dict(column="province", groups=["A", "B"])))
+
+
+def test_a_sum_with_a_missing_value_in_one_group_is_missing_not_a_smaller_total():
+    gap = LONG3.replace("2020-03-09,B,cases,9,x", "2020-03-09,B,cases,NA,x")
+    ds = D.load_csv(gap, dict(time="date", series=[CASES], filter=dict(column="indicator", value="cases"),
+                               sum_over=dict(column="province", groups=["A", "B"])))
+    assert ds.series[0]["values"] == [12.0, None, 19.0]
+
+
+@pytest.mark.parametrize("mapping, msg", [
+    (dict(time="date", series=[CASES], filter=dict(column="provence", value="A")), "Did you mean 'province'"),
+    (dict(time="date", series=[CASES], filter=dict(column="province", value="C")), "no value 'C'"),
+    (dict(time="date", series=[CASES], filter=dict(column="province", value="A", extra=1)), "must look like"),
+    (dict(time="date", series=[CASES], filter=[dict(column="province", value="A")] * 4), "at most three"),
+    (dict(time="date", series=[CASES], indicator=dict(column="indicator", value_column="value")), "not by 'column'"),
+])
+def test_long_format_refusals_with_a_reason(mapping, msg):
+    with pytest.raises(D.DataError, match=msg):
+        D.load_csv(LONG, mapping)

@@ -22,8 +22,8 @@ from .units import OBS_SPECIAL, UnitError
 FORMAT = "epimodel-data"
 VERSION = 1
 MISSING = {"", "na", "n/a", "nan", "null", "none", "-", "."}
-SERIES_KEYS = {"column", "name", "quantity"}
-MAPPING_KEYS = {"time", "series"}
+SERIES_KEYS = {"column", "indicator", "name", "quantity"}
+MAPPING_KEYS = {"time", "series", "filter", "sum_over", "indicator"}
 
 
 class DataError(ValueError):
@@ -120,6 +120,11 @@ def _check_mapping(mapping, headers):
         extra = sorted(set(s) - SERIES_KEYS)
         if extra:
             raise DataError(f"Series {i}: unknown field {extra[0]!r}. Allowed: {', '.join(sorted(SERIES_KEYS))}.")
+        if "indicator" in s:
+            if "column" in s:
+                raise DataError(f"Series {i}: give either 'column' or 'indicator', not both.")
+            s = dict(s, column=s["indicator"])
+            s.pop("indicator")
         c = col(s.get("column"), f"Series {i}")
         if c == tcol:
             raise DataError(f"Series {i}: the time column {c!r} cannot also be a data column.")
@@ -137,24 +142,168 @@ def _check_mapping(mapping, headers):
     return tcol, out
 
 
+# ---------------------------------------------------------------------------------------------------- long format
+def _long(headers, rows, mapping):
+    """Turn a long-format table (one row per date and group, or per date and indicator) into the wide table the rest of the reader expects,
+    using the choices the researcher made in the mapping: 'filter' (keep one group), 'sum_over' (add groups up, after confirming them) and
+    'indicator' (a column that names what each row measures). Returns (headers, rows, mapping, reading, notes); `reading` records the choices
+    and the counts of rows used and left out, and goes into the data record and its checksum."""
+    if not isinstance(mapping, dict) or not any(k in mapping for k in ("filter", "sum_over", "indicator")):
+        return headers, rows, mapping, {}, []
+
+    def col(name, what):
+        if not isinstance(name, str) or name not in headers:
+            close = difflib.get_close_matches(str(name), headers, n=1)
+            raise DataError(f"{what}: there is no column {name!r}." + (f" Did you mean {close[0]!r}?" if close else f" Columns: {', '.join(headers)}."))
+        return headers.index(name)
+    tname = mapping.get("time")
+    ti = col(tname, "Time column")
+    reading, notes, used = dict(rows_in_file=len(rows)), [], {tname}
+    ind = mapping.get("indicator")
+    flt = mapping.get("filter") or []
+    if isinstance(flt, dict):
+        flt = [flt]
+    if not isinstance(flt, list) or len(flt) > 3:
+        raise DataError("'filter' must be one {column, value} object or a list of at most three.")
+    reading["filters"] = []
+    for f in flt:
+        if not isinstance(f, dict) or set(f) != {"column", "value"} or not isinstance(f["value"], str):
+            raise DataError("Each filter must look like {\"column\": \"province\", \"value\": \"Western Cape\"}.")
+        i = col(f["column"], "Filter column")
+        found = sorted({r[i] for r in rows})
+        if f["value"] not in found:
+            close = difflib.get_close_matches(f["value"], found, n=1)
+            raise DataError(f"Filter: column {f['column']!r} has no value {f['value']!r}." + (f" Did you mean {close[0]!r}?" if close else
+                            f" Values found: {', '.join(found[:12])}{' ...' if len(found) > 12 else ''}."))
+        rows = [r for r in rows if r[i] == f["value"]]
+        used.add(f["column"])
+        reading["filters"].append(dict(column=f["column"], value=f["value"]))
+    reading["rows_after_filter"] = len(rows)
+    ser = mapping.get("series")
+    if not isinstance(ser, list) or not ser:
+        raise DataError("Map at least one data column in 'series'.")
+    summ = mapping.get("sum_over")
+    if summ is not None:
+        if not isinstance(summ, dict) or set(summ) != {"column", "groups"} or not isinstance(summ["groups"], list):
+            raise DataError("'sum_over' must look like {\"column\": \"province\", \"groups\": [\"A\", \"B\"]}: the groups you have checked "
+                            "do not overlap (a national row next to its provinces would be counted twice).")
+        gi = col(summ["column"], "Sum column")
+        found = sorted({r[gi] for r in rows})
+        if sorted(summ["groups"]) != found:
+            raise DataError(f"Sum: the groups in column {summ['column']!r} are {', '.join(found)}; you confirmed {', '.join(map(str, summ['groups'])) or 'none'}. "
+                            "Confirm exactly the groups that are there, and remove any group that contains the others (such as a total).")
+        used.add(summ["column"])
+        vcols = [col(s.get("column", s.get("indicator")), "Series") for s in ser] if not ind else None
+        by = {}
+        order = []
+        for r in rows:
+            by.setdefault(r[ti], {})[r[gi]] = r
+        for t in by:
+            miss = [g for g in found if g not in by[t]]
+            if miss:
+                raise DataError(f"Sum: the date {t!r} has no row for {', '.join(miss)}. A total over a changing set of groups is not a total; "
+                                "add the rows (with a value or NA) or filter to one group.")
+        if ind:
+            raise DataError("'sum_over' together with 'indicator' is not supported yet: sum first, or filter to one group.")
+        new = []
+        for t in by:
+            r0 = list(next(iter(by[t].values())))
+            for j in vcols:
+                vals = [_number(by[t][g][j], f"Date {t!r}, group {g!r}, column {headers[j]!r}") for g in found]
+                if any(v is None for v in vals):
+                    r0[j] = ""
+                else:
+                    tot = sum(vals)
+                    r0[j] = repr(int(tot)) if tot == int(tot) else repr(tot)
+            new.append(r0)
+        rows = new
+        reading["sum_over"] = dict(column=summ["column"], groups=found, rows_summed=reading["rows_after_filter"])
+        notes.append(f"Summed over {len(found)} groups of {summ['column']!r}; a date with a missing value in any group has a missing total.")
+    if ind:
+        if not isinstance(ind, dict) or set(ind) != {"column", "value_column"}:
+            raise DataError("'indicator' must look like {\"column\": \"indicator\", \"value_column\": \"value\"}.")
+        ii, vi = col(ind["column"], "Indicator column"), col(ind["value_column"], "Value column")
+        used |= {ind["column"], ind["value_column"]}
+        want = {s.get("indicator") for s in ser}
+        if None in want:
+            raise DataError("With 'indicator', map each series by 'indicator' (the value in the indicator column), not by 'column'.")
+        names = []
+        for r in rows:
+            if r[ii] not in names:
+                names.append(r[ii])
+        wide, times = {}, []
+        for k, r in enumerate(rows, 1):
+            key = (r[ti], r[ii])
+            if key in wide:
+                raise DataError(f"The date {r[ti]!r} appears twice for indicator {r[ii]!r}. Add a filter (for example one province) or a sum over the groups.")
+            wide[key] = r[vi]
+            if r[ti] not in times:
+                times.append(r[ti])
+        for w in want:
+            if w not in names:
+                close = difflib.get_close_matches(str(w), names, n=1)
+                raise DataError(f"Indicator {w!r} is not in column {ind['column']!r}." + (f" Did you mean {close[0]!r}?" if close else f" Found: {', '.join(names)}."))
+        headers2 = [tname] + [n for n in names if n in want]
+        rows2 = [[t] + [wide.get((t, n), "") for n in headers2[1:]] for t in times]
+        blanks = sum(1 for r in rows2 for c in r[1:] if c == "")
+        if blanks:
+            notes.append(f"{blanks} date and indicator combination(s) have no row; they are treated as missing, never as zero.")
+        reading["indicator"] = dict(column=ind["column"], value_column=ind["value_column"], used=[n for n in names if n in want])
+        mapping = dict(time=tname, series=[dict(s, column=s["indicator"]) for s in ser])
+        for s in mapping["series"]:
+            s.pop("indicator")
+        headers, rows = headers2, rows2
+    else:
+        headers, rows = headers, rows
+        used |= {s.get("column") for s in ser}
+    reading["rows_used"] = len(rows)
+    reading["rows_left_out_by_filter"] = reading["rows_in_file"] - reading["rows_after_filter"]
+    reading["columns_used"] = sorted(used - {None})
+    return headers, rows, mapping, reading, notes
+
+
+def _repeat_hint(headers, rows, ti):
+    """A message for a file whose time column repeats: name the columns that look like the group or indicator column."""
+    cands = []
+    for j, h in enumerate(headers):
+        if j == ti:
+            continue
+        vals = [r[j] for r in rows]
+        if all(_try_float(v) is None for v in vals if v.strip().lower() not in MISSING) and 2 <= len(set(vals)) < len(vals):
+            cands.append(f"{h!r} ({len(set(vals))} values)")
+    return ("This looks like a long-format file (one row per date and group or indicator). " + ("Columns that could name the group or "
+            f"indicator: {', '.join(cands)}. " if cands else "") + "Use 'filter' to keep one group, 'sum_over' to add groups up, or 'indicator' "
+            "when a column says what each row measures.")
+
+
+def _try_float(v):
+    try:
+        return float(v)
+    except ValueError:
+        return None
+
+
 # ---------------------------------------------------------------------------------------------------- the dataset
-def _digest(time, time_unit, series):
+def _digest(time, time_unit, series, reading=None):
     body = dict(time=time, time_unit=time_unit, series=[dict(name=s["name"], quantity=s["quantity"], values=s["values"]) for s in series])
+    if reading:
+        body["reading"] = reading                                                   # how a long file was read is part of what the data is
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 class Dataset:
     """Mapped data ready for fitting: a time column and one or more series, with checksums. Build one with `load_csv`."""
 
-    def __init__(self, time, time_unit, series, source_sha256, columns_dropped=0, notes=None):
+    def __init__(self, time, time_unit, series, source_sha256, columns_dropped=0, notes=None, reading=None):
         self.time, self.time_unit, self.series = list(time), time_unit, [dict(s) for s in series]
+        self.reading = dict(reading or {})
         self.source_sha256, self.columns_dropped, self.notes = source_sha256, int(columns_dropped), list(notes or [])
-        self.data_sha256 = _digest(self.time, self.time_unit, self.series)
+        self.data_sha256 = _digest(self.time, self.time_unit, self.series, self.reading)
 
     # ---- what is stored in a project file or a bundle
     def to_dict(self):
         return dict(format=FORMAT, version=VERSION, time=self.time, time_unit=self.time_unit, series=self.series,
-                    source_sha256=self.source_sha256, data_sha256=self.data_sha256, columns_dropped=self.columns_dropped, notes=self.notes)
+                    source_sha256=self.source_sha256, data_sha256=self.data_sha256, columns_dropped=self.columns_dropped, notes=self.notes, reading=self.reading)
 
     @classmethod
     def from_dict(cls, d):
@@ -163,7 +312,7 @@ class Dataset:
         if d.get("version") != VERSION:
             raise DataError(f"The data record is version {d.get('version')!r}; this program reads version {VERSION}.")
         try:
-            ds = cls(d["time"], d["time_unit"], d["series"], d["source_sha256"], d.get("columns_dropped", 0), d.get("notes"))
+            ds = cls(d["time"], d["time_unit"], d["series"], d["source_sha256"], d.get("columns_dropped", 0), d.get("notes"), d.get("reading"))
         except (KeyError, TypeError) as e:
             raise DataError(f"The data record is incomplete or damaged ({e}).") from None
         if ds.data_sha256 != d.get("data_sha256"):
@@ -206,6 +355,8 @@ def load_csv(data, mapping, numeric_time_unit=None):
     A numeric time column needs `numeric_time_unit` (hour, day, week, month or year). Blank cells and NA, N/A or - are missing values and
     are kept as None. Negative values are refused; non-integers and falling cumulative series are noted. Returns a Dataset."""
     headers, rows, src = read_table(data)
+    n_headers = len(headers)
+    headers, rows, mapping, reading, long_notes = _long(headers, rows, mapping)
     tcol, series = _check_mapping(mapping, headers)
     ti = headers.index(tcol)
     raw_time = [r[ti] for r in rows]
@@ -225,8 +376,10 @@ def load_csv(data, mapping, numeric_time_unit=None):
     try:
         FT.to_days(time, tu)
     except UnitError as e:
+        if "strictly increasing" in str(e) and len(set(raw_time)) < len(raw_time) and not reading:
+            raise DataError(f"Time column {tcol!r}: a date repeats. " + _repeat_hint(headers, rows, ti)) from None
         raise DataError(f"Time column {tcol!r}: {e}") from None
-    notes = []
+    notes = list(long_notes)
     kept = []
     for s in series:
         ci = headers.index(s["column"])
@@ -243,7 +396,7 @@ def load_csv(data, mapping, numeric_time_unit=None):
         if len(present) < len(vals):
             notes.append(f"{s['name']}: {len(vals) - len(present)} of {len(vals)} values are missing; they are skipped when fitting.")
         kept.append(dict(s, values=vals))
-    dropped = len(headers) - 1 - len(series)
+    dropped = (n_headers - len(reading["columns_used"])) if reading else len(headers) - 1 - len(series)
     if dropped:
         notes.append(f"{dropped} other column(s) in the file were not mapped and were dropped; nothing from them is kept.")
-    return Dataset(time, tu, kept, src, dropped, notes)
+    return Dataset(time, tu, kept, src, dropped, notes, reading)
