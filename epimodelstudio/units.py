@@ -368,6 +368,52 @@ def check_declaration(m):
     return warns
 
 
+# ---------------------------------------------------------------------------------------------------- changing the time unit
+def rescale_time_unit(m, new_unit):
+    """A copy of model m written in another time unit, describing the same dynamics (for example rates per day become rates per week).
+
+    Every rate and duration is converted by its own time exponent (1/day -> 7/week, a duration of 14 days -> 2 weeks), the bounds and the
+    horizon t_end are converted the same way, and states, initial values and the population unit are unchanged. The conversion is refused
+    unless it is certain: the model needs a declared time unit, every parameter needs a declared unit, and the unit check of every flow must
+    be complete (a flow whose units cannot be followed might hold a constant that has a time unit, which a rescale would leave wrong).
+    Dimensionless results such as R0 are unchanged by the conversion."""
+    from .repro import model_to_dict, model_from_dict
+    old = m.time_unit
+    if old not in TIME_UNITS:
+        raise UnitError("The model's time unit is not declared, so it cannot be converted. Declare it first (for example \"time_unit\": \"day\").")
+    if new_unit not in TIME_UNITS:
+        raise UnitError(f"Unknown time unit {new_unit!r}. Use one of: {', '.join(TIME_UNITS)}.")
+    if new_unit == old:
+        return model_from_dict(model_to_dict(m))
+    info = m.param_info or {}
+    missing = [k for k in m.parameters if not (info.get(k) or {}).get("unit")]
+    if missing:
+        raise UnitError(f"Cannot convert to {new_unit}: no unit is declared for {missing}. Declare each parameter's unit (for example 1/{old}) "
+                        "so every value can be converted.")
+    issues, skipped = flow_dimension_issues(m, info)
+    if issues or skipped:
+        why = issues + ([f"the units of flow(s) {skipped} cannot be followed"] if skipped else [])
+        raise UnitError(f"Cannot convert to {new_unit}: the units of the flows are not fully checked ({'; '.join(why)}).")
+    ratio = TIME_UNITS[new_unit] / TIME_UNITS[old]            # one new unit is `ratio` old units
+    d = model_to_dict(m)
+    params = {}
+    for k, v in m.parameters.items():
+        T, P, _ = parse_unit(info[k]["unit"], old)
+        factor = ratio ** (-float(T))                          # a rate (T = -1) is multiplied by the ratio, a duration (T = 1) divided
+        entry = {"value": float(v) * factor, "unit": unit_string(T, P, new_unit, m.pop_unit)}
+        for key in ("min", "max"):
+            if info[k].get(key) is not None:
+                entry[key] = float(info[k][key]) * factor
+        for key in ("label", "source"):
+            if info[k].get(key) is not None:
+                entry[key] = info[k][key]
+        params[k] = entry
+    d["parameters"] = params
+    d["time_unit"] = new_unit
+    d["t_end"] = float(m.t_end) / ratio
+    return model_from_dict(d)
+
+
 # ---------------------------------------------------------------------------------------------------- display helpers
 def per_time(m):
     tu = getattr(m, "time_unit", "unspecified")

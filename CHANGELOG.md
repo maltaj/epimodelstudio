@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased (branch fitting-v2)
+- New `units.rescale_time_unit(model, unit)`: a copy of a model written in another time unit (rates per day to per week, durations, bounds and the horizon converted; states unchanged). Refused unless the model's time unit is declared, every parameter has a unit and every flow's units can be followed. A dimensionless result such as R0 does not change. Groundwork for fitting to data.
+- New `fit_time` module: turns the time column of a data file into elapsed time in the model's unit (model time zero is the first date by default), suggests a time unit from the spacing, never guesses the unit of a numeric column, accepts irregular spacing, and states when a month or year is taken as a mean length. Tests: `tests/test_time_units.py`.
 - Fix: the symbolic endemic-equilibrium solver could return a point that is not an equilibrium for a closed population. After the infected variables were divided out, an equation left with no state variable (for example -sigma*E) was dropped instead of being read as "no endemic solution", so a closed SEIR returned S = 0, E = gamma I / sigma with I free. The cross-check "Symbolic endemic equilibrium has zero vector field" failed (0/12) and the result was downgraded to NOT DECIDED. A closed SEIR now reports no endemic equilibrium and the check is skipped, as for a closed SIR. `ebola_legrand` (closed) had the same false solution, DERIVED but not an equilibrium (dE/dt non-zero), which the check did not catch; it now reports none. `siqr_adjusted` now gets its endemic equilibrium (vector field zero to 1e-20). Symbolic results for the other templates are unchanged; `siqs_standard` still depends on the time limit. Test: `tests/test_closed_endemic.py`.
 
 ## 0.11.3
