@@ -179,7 +179,7 @@ class Likelihood:
     """The log-likelihood of a dataset under a model and a fit specification. Build once, then call with parameter values:
     `ll = Likelihood(model, dataset, spec); ll({"beta": 0.4, "cases:reporting_fraction": 0.3})`.
     Keys of the argument are model parameter names and observation parameters named '<series>:reporting_fraction', '<series>:dispersion'
-    and '<series>:sigma'; anything not given keeps the model's value or the specification's value. Initial values stay as in the model.
+    and '<series>:sigma', and 'init:<compartment>' for an initial value; anything not given keeps the model's value or the specification's value.
     Returns -inf when the model cannot be simulated at those values."""
 
     def __init__(self, model, dataset, spec):
@@ -277,9 +277,10 @@ class Likelihood:
         or None when the integration fails."""
         m = self.model
         theta = theta or {}
-        unknown = [k for k in theta if k not in m.parameters and k not in self.obs_keys()]
+        known = list(m.parameters) + self.obs_keys() + self.init_keys()
+        unknown = [k for k in theta if k not in known]
         if unknown:
-            close = difflib.get_close_matches(unknown[0], list(m.parameters) + self.obs_keys(), n=1)
+            close = difflib.get_close_matches(unknown[0], known, n=1)
             raise SpecError(f"Unknown parameter {unknown[0]!r}." + (f" Did you mean {close[0]!r}?" if close else ""))
         pv = [float(theta.get(k, m.parameters[k])) for k in m.p]
         n, ng = len(m.compartments), len(self._fl)
@@ -287,7 +288,7 @@ class Likelihood:
         def rhs(t, y):
             d = np.array(self._f(*y[:n], *pv), dtype=float)
             return np.concatenate([d, [float(fl(*y[:n], *pv)) for fl in self._fl]]) if ng else d
-        y0 = [m.init[c] for c in m.compartments] + [0.0] * ng
+        y0 = [float(theta.get(f"init:{c}", m.init[c])) for c in m.compartments] + [0.0] * ng
         try:
             s = solve_ivp(rhs, (0.0, float(self.grid[-1])), y0, method=ST.FIT["method"], t_eval=self.grid, rtol=ST.FIT["rtol"], atol=ST.FIT["atol"])
         except (ValueError, FloatingPointError, OverflowError):
@@ -295,6 +296,9 @@ class Likelihood:
         if not s.success or not np.all(np.isfinite(s.y)):
             return None
         return s.y[:n], s.y[n:]
+
+    def init_keys(self):
+        return [f"init:{c}" for c in self.model.compartments]
 
     def obs_keys(self):
         keys = []
