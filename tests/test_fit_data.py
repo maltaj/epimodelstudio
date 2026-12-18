@@ -1,0 +1,159 @@
+"""Importing a data file for fitting: mapping, dropping unmapped columns, checksums, refusals (fitting, step 2)."""
+import json
+
+import pytest
+
+import epimodelstudio as E
+from epimodelstudio import fit_data as D, settings as ST
+
+CSV = """date,cases,deaths,patient_id,ward
+2020-03-02,5,0,SECRET-ID-001,north
+2020-03-09,12,1,SECRET-ID-002,south
+2020-03-16,30,2,SECRET-ID-003,north
+2020-03-23,61,4,SECRET-ID-004,east
+"""
+MAP = {"time": "date", "series": [{"column": "cases", "name": "weekly cases", "quantity": "new_infections"}]}
+
+
+def _day_model():
+    m = E.TEMPLATES["seir_demography"]()
+    m.declare(time_unit="day")
+    return m
+
+
+def test_loads_mapped_columns_and_checksums():
+    ds = D.load_csv(CSV, MAP)
+    assert ds.time == ["2020-03-02", "2020-03-09", "2020-03-16", "2020-03-23"]
+    assert ds.series[0]["values"] == [5, 12, 30, 61]
+    assert len(ds.source_sha256) == 64 and len(ds.data_sha256) == 64
+    assert D.load_csv(CSV, MAP).data_sha256 == ds.data_sha256                      # stable
+    assert D.load_csv(CSV.replace("61", "62"), MAP).data_sha256 != ds.data_sha256   # a changed value changes both
+    assert D.load_csv(CSV.replace("61", "62"), MAP).source_sha256 != ds.source_sha256
+
+
+def test_unmapped_columns_never_reach_the_stored_record():
+    ds = D.load_csv(CSV, MAP)
+    stored = json.dumps(ds.to_dict()) + json.dumps(ds.summary())
+    for secret in ["SECRET-ID", "patient_id", "ward", "north", "deaths"]:
+        assert secret not in stored, secret
+    assert ds.columns_dropped == 3
+    assert any("3 other column" in n for n in ds.notes)
+
+
+def test_summary_has_no_values_and_no_dates():
+    s = json.dumps(D.load_csv(CSV, MAP).summary())
+    assert "2020" not in s and "61" not in s and "weekly cases" in s
+
+
+@pytest.mark.parametrize("sep", [",", ";", "\t"])
+def test_delimiters_and_byte_order_mark(sep):
+    text = CSV.replace(",", sep)
+    ds = D.load_csv(("\ufeff" + text).encode("utf-8"), MAP)
+    assert ds.series[0]["values"] == [5, 12, 30, 61]
+
+
+def test_missing_values_are_kept_as_none_and_noted():
+    ds = D.load_csv(CSV.replace("12", "NA"), MAP)
+    assert ds.series[0]["values"] == [5, None, 30, 61]
+    assert ds.summary()["series"][0]["missing"] == 1
+    assert any("missing" in n for n in ds.notes)
+
+
+def test_numeric_time_needs_its_unit():
+    text = "week,cases\n0,5\n1,12\n2,30\n"
+    m = {"time": "week", "series": [{"column": "cases", "quantity": "new_infections"}]}
+    with pytest.raises(D.DataError, match="Say which unit"):
+        D.load_csv(text, m)
+    ds = D.load_csv(text, m, numeric_time_unit="week")
+    t, _ = ds.elapsed(_day_model())
+    assert t == pytest.approx([0, 7, 14])
+    assert ds.series[0]["name"] == "cases"                                          # the name defaults to the column
+
+
+def test_dates_give_model_time_and_a_suggested_unit():
+    ds = D.load_csv(CSV, MAP)
+    t, _ = ds.elapsed(_day_model())
+    assert t == pytest.approx([0, 7, 14, 21])
+    assert ds.suggest_time_unit()["unit"] == "week"
+
+
+def test_refusals_with_a_reason():
+    cases = [
+        (CSV.replace("cases", "cases,cases", 1), MAP, "more than once"),
+        ("date,cases\n2020-03-02,5\n2020-03-09\n", MAP, "Row 3 has 1 cell\\(s\\) but the heading row has 2"),
+        ("", MAP, "empty"),
+        ("date,cases\n", MAP, "at least one row"),
+        (CSV.replace("5,0", "-5,0"), MAP, "negative"),
+        (CSV.replace("12", '"1,5"'), MAP, "comma inside a number"), (CSV.replace("12", '"1,234"'), MAP, "comma inside a number"),
+        (CSV.replace("12", "twelve"), MAP, "not a number"),
+        (CSV.replace("2020-03-09", ""), MAP, "time cell is empty"),
+        (CSV.replace("2020-03-09", "2020-02-01"), MAP, "strictly increasing"),
+        (CSV, {"time": "date", "series": [{"column": "case", "quantity": "I"}]}, "Did you mean 'cases'"),
+        (CSV, {"time": "dat", "series": [{"column": "cases", "quantity": "I"}]}, "Did you mean 'date'"),
+        (CSV, {"time": "date", "series": [{"column": "date", "quantity": "I"}]}, "cannot also be a data column"),
+        (CSV, {"time": "date", "series": [{"column": "cases"}]}, "what the column measures"),
+        (CSV, {"time": "date", "series": [{"column": "cases", "quantity": "I", "colour": "red"}]}, "unknown field"),
+        (CSV, {"time": "date", "series": []}, "at least one"),
+        (CSV, {"time": "date", "series": [{"column": "cases", "quantity": "I"}, {"column": "deaths", "name": "cases", "quantity": "R"}]}, "used twice"),
+        (CSV, {"time": "date", "extra": 1, "series": []}, "Unknown mapping field"),
+        ("date,cases\n2020-03-02,5\n2020-03-09,NA\n2020-03-16,NA\n", MAP, "fewer than two values"),
+    ]
+    for text, mapping, msg in cases:
+        with pytest.raises(D.DataError, match=msg):
+            D.load_csv(text, mapping)
+
+
+def test_not_utf8_is_refused():
+    with pytest.raises(D.DataError, match="UTF-8"):
+        D.load_csv("date,cases\n2020-03-02,5\n".encode("utf-16"), MAP)
+
+
+def test_size_limits(monkeypatch):
+    monkeypatch.setitem(ST.DATA, "max_rows", 3)
+    with pytest.raises(D.DataError, match="rows of data"):
+        D.load_csv(CSV, MAP)
+    monkeypatch.setitem(ST.DATA, "max_rows", 5000)
+    monkeypatch.setitem(ST.DATA, "max_bytes", 20)
+    with pytest.raises(D.DataError, match="the limit is 20"):
+        D.load_csv(CSV, MAP)
+    monkeypatch.setitem(ST.DATA, "max_bytes", 2_000_000)
+    monkeypatch.setitem(ST.DATA, "max_columns", 2)
+    with pytest.raises(D.DataError, match="columns"):
+        D.load_csv(CSV, MAP)
+
+
+def test_non_integers_and_falling_cumulative_series_are_noted_not_refused():
+    text = "date,total\n2020-03-02,5\n2020-03-09,12.5\n2020-03-16,10\n"
+    ds = D.load_csv(text, {"time": "date", "series": [{"column": "total", "quantity": "cumulative_new_infections"}]})
+    assert any("whole numbers" in n for n in ds.notes) and any("cumulative series falls" in n for n in ds.notes)
+
+
+def test_round_trip_through_a_project_record_and_tamper_detection():
+    ds = D.load_csv(CSV, MAP)
+    back = D.Dataset.from_dict(json.loads(json.dumps(ds.to_dict())))
+    assert back.to_dict() == ds.to_dict()
+    bad = json.loads(json.dumps(ds.to_dict()))
+    bad["series"][0]["values"][0] = 6
+    with pytest.raises(D.DataError, match="checksum"):
+        D.Dataset.from_dict(bad)
+    for broken in [{}, dict(ds.to_dict(), format="other"), dict(ds.to_dict(), version=99)]:
+        with pytest.raises(D.DataError):
+            D.Dataset.from_dict(broken)
+    incomplete = ds.to_dict(); del incomplete["series"]
+    with pytest.raises(D.DataError, match="incomplete"):
+        D.Dataset.from_dict(incomplete)
+
+
+def test_series_must_match_the_model():
+    m = _day_model()
+    D.load_csv(CSV, MAP).validate_for_model(m)                                     # new_infections is allowed
+    ok = D.load_csv(CSV, {"time": "date", "series": [{"column": "cases", "quantity": "I"}]})
+    ok.validate_for_model(m)
+    wrong = D.load_csv(CSV, {"time": "date", "series": [{"column": "cases", "quantity": "Infectious"}]})
+    with pytest.raises(D.DataError, match="not a compartment"):
+        wrong.validate_for_model(m)
+
+
+def test_a_model_without_a_time_unit_cannot_convert_the_times():
+    with pytest.raises(D.DataError, match="not declared"):
+        D.load_csv(CSV, MAP).elapsed(E.TEMPLATES["seir_demography"]())
