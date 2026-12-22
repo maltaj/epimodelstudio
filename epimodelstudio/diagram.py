@@ -7,6 +7,7 @@ import matplotlib.pyplot as plt
 from matplotlib.patches import FancyBboxPatch, FancyArrowPatch
 import numpy as np
 import sympy as sp
+from .symbols import ALIASES, sym_tex
 
 W, H, GAP = 1.2, 0.8, 2.3
 ROW = 5.0                      # vertical distance between rows of compartments
@@ -16,6 +17,9 @@ def _names(e):
     """Multi-letter plain names (bB, Npop) would render as run-together italics; set them upright with \\mathrm."""
     out = {}
     for s in e.free_symbols:
+        if s.name in ALIASES:                                          # lam -> \lambda
+            out[s] = ALIASES[s.name]
+            continue
         n = sp.latex(s)
         if len(s.name) == 2 and s.name[0].islower() and s.name[1].isupper():      # bB -> b_B, bI -> b_I
             out[s] = f"{s.name[0]}_{{{s.name[1]}}}"
@@ -122,7 +126,7 @@ def draw(model, path):
     groups = {}
     for f, e in zip(model.flows, model.fluxes_N):
         groups.setdefault((f.src, f.dst, f.infection), []).append((f, e.xreplace(tot)))
-    n_out = {}; seen_pair = {}
+    n_out = {}; seen_pair = {}; placed = []                      # label positions already used by curved arrows
     for (src, dst, infection), items in groups.items():
         flux = sp.simplify(sum(e for _, e in items))
         custom = [f.label for f, _ in items if f.label]
@@ -173,10 +177,16 @@ def draw(model, path):
             else:
                 sgn = 1 if x2 >= x1 else -1
                 dist = max(abs(x2 - x1), 1.0)
-                rad = -min(2 * (1.05 + 0.5 * k) / dist, 0.9) * sgn if same_row else -(0.35 + 0.15 * k) * sgn
                 p1 = (x1, y1 + H / 2 + 0.03); p2 = (x2 + 0.4, y2 + H / 2 + 0.03)      # leave at the centre, arrive right of centre: clear of the recruitment arrow at x - 0.4 and of arrows that leave this box
+                for bump in range(12):                          # two arcs can have the same middle (D to H and A to T): raise this one until its label is free
+                    kk = k + bump
+                    rad = -min(2 * (1.05 + 0.5 * kk) / dist, 0.9) * sgn if same_row else -(0.35 + 0.15 * kk) * sgn
+                    m = _mid(p1, p2, rad)
+                    if all(abs(m[0] - q[0]) > 1.4 or abs(m[1] - q[1]) > 0.62 for q in placed):
+                        break
+                placed.append(m)
                 arrow(p1, p2, rad=rad, ls="--" if infection else "-", color=color)
-                m = _mid(p1, p2, rad); label(m, lab, color)
+                label(m, lab, color)
             for c in catalysts:                                  # driven by a third compartment: dotted influence arrow
                 xc, yc = pos[c]
                 tgt = m
@@ -189,7 +199,7 @@ def draw(model, path):
     tu, pu = getattr(model, "time_unit", "unspecified"), getattr(model, "pop_unit", "unspecified")
     if tu != "unspecified" or pu != "unspecified":
         ax.text(0.99, 0.01, f"time unit: {tu}   population: {pu}", transform=ax.transAxes, ha="right", va="bottom", fontsize=8, color="#555")
-    lines = [f"${sp.latex(sym)} = " + " + ".join(sp.latex(sp.Symbol(str(a))) for a in sorted(add.args, key=lambda t: cs.index(str(t)) if str(t) in cs else 0)) + "$"
+    lines = [f"${sym_tex(str(sym))} = " + " + ".join(sym_tex(str(a)) for a in sorted(add.args, key=lambda t: cs.index(str(t)) if str(t) in cs else 0)) + "$"
              for add, sym in sorted(tot.items(), key=lambda kv: str(kv[1]))]
     lines += [f"[{k}]  {what}:  {tex}" for k, what, tex in legend]
     if lines:

@@ -11,8 +11,7 @@ from . import repro as RP
 from . import cite as CITE
 from .summary import summary as make_summary
 
-L = sp.latex
-def P(name): return sp.latex(sp.Symbol(name))
+from .symbols import tex as L, sym_tex as P
 _ESC = {"\\": r"\textbackslash{}", "&": r"\&", "%": r"\%", "_": r"\_", "#": r"\#", "$": r"\$", "<": r"$<$", ">": r"$>$",
         "{": r"\{", "}": r"\}", "^": r"\textasciicircum{}", "~": r"\textasciitilde{}"}
 def esc(s):

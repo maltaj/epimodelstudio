@@ -4,6 +4,7 @@ import sympy as sp
 from .safeparse import parse_rate, ExpressionError
 from .validate import ModelError, pre_check, post_check, check_free_text
 from . import units as U
+from .symbols import tex as _tex_sym
 
 
 @dataclass
@@ -159,5 +160,5 @@ class Model:
     def latex_ode(self):
         out = []
         for c in self.compartments:
-            out.append(rf"\frac{{d{c}}}{{dt}} = " + sp.latex(self.display_rhs(c)))
+            out.append(rf"\frac{{d{c}}}{{dt}} = " + _tex_sym(self.display_rhs(c)))
         return out

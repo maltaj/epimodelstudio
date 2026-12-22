@@ -23,3 +23,14 @@ def test_unprovable_form_falls_back_to_the_original(monkeypatch):
     monkeypatch.setattr(sp, "cancel", lambda *_a, **_k: sp.Integer(1))      # pretend the check failed
     m.__dict__.pop("_display_rhs", None)
     assert m.display_rhs("I") == m.rhs["I"]
+
+
+def test_lam_is_displayed_as_lambda():
+    """Python reserves `lambda`, so models name the parameter `lam`; the display must still show the Greek letter."""
+    import sympy as sp
+    from epimodelstudio import templates as T
+    from epimodelstudio.symbols import tex, sym_tex
+    assert sym_tex("lam") == r"\lambda"
+    assert tex(sp.Symbol("lam") * sp.Symbol("I")) == r"I \lambda"
+    ode = " ".join(T.TEMPLATES["sidarthe"]().latex_ode())
+    assert r"\lambda" in ode and "lam" not in ode.replace(r"\lambda", "")

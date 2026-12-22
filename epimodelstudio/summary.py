@@ -63,5 +63,5 @@ def summary(m, r):
 
 
 def _p(name):
-    import sympy as sp
-    return sp.latex(sp.Symbol(name))
+    from .symbols import sym_tex
+    return sym_tex(name)

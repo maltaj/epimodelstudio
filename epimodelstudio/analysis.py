@@ -2,6 +2,7 @@
 import numpy as np
 from . import settings as ST
 import sympy as sp
+from .symbols import tex as _tex_sym
 from scipy.integrate import solve_ivp
 from scipy.optimize import fsolve
 
@@ -74,7 +75,7 @@ def well_posedness(m):
                     ok, note = True, " (uses the declared range of the fraction and positive compartments, then continuity)"
                     used_bound += [str(q) for q in sub if q in e2.free_symbols]
         ok_all &= bool(ok)
-        lines.append(rf"- $\left.\frac{{d{c}}}{{dt}}\right|_{{{c}=0}} = {sp.latex(e)}$ → "
+        lines.append(rf"- $\left.\frac{{d{c}}}{{dt}}\right|_{{{c}=0}} = {_tex_sym(e)}$ → "
                      + ("**≥ 0**" + note if ok else "sign not decided symbolically"))
     dN = sp.simplify(sum(m.rhs.values()))
     txt = ("**Positivity.** On each face $x_i=0$ of the non-negative orthant the vector field must point inward "
@@ -83,7 +84,7 @@ def well_posedness(m):
         names = ", ".join(sorted(set(used_bound)))
         txt += (f"\n\n*Assumption used:* the model file declares {names} to lie between 0 and 1 (a fraction), and the positivity statement above holds "
                 "for every value in that range. The declaration is an input, not something the tool proves.")
-    txt += f"\n\n**Total population.** $N=\\sum x_i$ satisfies $\\frac{{dN}}{{dt}} = {sp.latex(dN)}$."
+    txt += f"\n\n**Total population.** $N=\\sum x_i$ satisfies $\\frac{{dN}}{{dt}} = {_tex_sym(dN)}$."
     if dN == 0:
         txt += "\n\nThe population is **closed**: $N(t)\\equiv N(0)$, so solutions are bounded and live on the simplex."
     else:

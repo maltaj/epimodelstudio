@@ -94,3 +94,27 @@ def test_straight_arrows_between_neighbours_are_horizontal_even_when_boxes_are_n
     D.draw(m, str(tmp_path / "d.png"))
     horizontal = [(p1, p2) for p1, p2 in ends if p1[0] != p2[0]]
     assert len(horizontal) == 2 and all(abs(p1[1] - p2[1]) < 1e-9 for p1, p2 in horizontal)
+
+
+def test_every_flow_label_is_drawn_in_sidarthe(tmp_path):
+    """D to H and A to T used to share one label position, so one label was hidden under the other."""
+    import matplotlib.text as mtext
+    from epimodelstudio import templates as T, diagram as D
+    seen = []
+    orig = mtext.Text.__init__
+    def spy(self, *a, **k):
+        orig(self, *a, **k); seen.append(self)
+    mtext.Text.__init__ = spy
+    try:
+        D.draw(T.TEMPLATES["sidarthe"](), str(tmp_path / "d.png"))
+    finally:
+        mtext.Text.__init__ = orig
+    labels = {t.get_text() for t in seen}
+    for want in (r"$D \rho$", r"$A \mu$", r"$I \lambda$"):
+        assert want in labels, (want, sorted(labels))
+    pos = {}
+    for t in seen:
+        if t.get_text() in (r"$D \rho$", r"$A \mu$"):
+            pos[t.get_text()] = t.get_position()
+    (x1, y1), (x2, y2) = pos[r"$D \rho$"], pos[r"$A \mu$"]
+    assert abs(x1 - x2) > 1.4 or abs(y1 - y2) > 0.62

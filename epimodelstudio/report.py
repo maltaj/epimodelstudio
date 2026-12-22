@@ -23,8 +23,7 @@ from . import literature as LIT
 from .diagram import draw
 
 
-def L(e): return sp.latex(e)
-def P(name): return sp.latex(sp.Symbol(name))
+from .symbols import tex as L, sym_tex as P
 def _gl(s):
     """Glossary text as Markdown: escaped, with * and _ literal."""
     return _md(s).replace("*", "\\*").replace("_", "\\_")
