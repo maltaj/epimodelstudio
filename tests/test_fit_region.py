@@ -126,3 +126,14 @@ def test_curve_follows_the_anchor_for_a_series_that_ends_at_its_date():
     assert c[1:] == pytest.approx(p[1:], rel=1e-6)                                  # row 0 is left out of the fit: its period starts before time zero
     start = T.FO.Likelihood(T.sir_model(), T.DATA, dict(series=[dict(name="cases", anchor="start", noise="poisson", reporting_fraction=0.4)]))
     assert not c[1:] == pytest.approx(start.curve({"beta": 0.5}, n=12)["series"]["cases"][1:], rel=1e-3)
+
+
+def test_a_region_far_smaller_than_its_box_is_still_sampled_out_to_its_edges():
+    f = lambda t: -0.5 * ((math.log(t["k"]) - math.log(2.0)) / 0.002) ** 2
+    frees = [OPT.Free("k", "parameter", 0.05, 3.0, 1.0, "log")]
+    r = RG.sample_region(T.stand_in(f, frees, dict(k=2.0), 0.0), n_sets=300)
+    ks = np.array([s["theta"]["k"] for s in r.sets])
+    half = float(np.sqrt(2 * r.drop)) * 0.002
+    lo, hi = 2.0 * math.exp(-half), 2.0 * math.exp(half)
+    assert ks.min() >= lo - 1e-9 and ks.max() <= hi + 1e-9
+    assert (ks.max() - ks.min()) > 0.985 * (hi - lo)                                # a coarse bisection stopped 2 to 3 % short of each edge

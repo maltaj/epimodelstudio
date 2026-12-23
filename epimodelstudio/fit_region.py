@@ -25,7 +25,7 @@ from scipy.stats import chi2
 from . import analysis as A
 from .fit_opt import BIG, FitError
 
-TOL = 1e-3                    # bisection tolerance on the length of a chord, as a fraction of its box length
+TOL = 1e-4                    # bisection tolerance on the length of a chord, as a fraction of its box length
 MAX_BACKOFF = 30
 
 
@@ -87,7 +87,9 @@ def sample_region(fit, level=0.95, n_sets=200, seed=1, burn=10, thin=2, time_bud
                     reach.append(s_box)
                     continue
                 a, b = 0.0, s_box
-                while (b - a) > TOL * s_box:
+                for _ in range(100):
+                    if a > 0 and (b - a) <= TOL * a:
+                        break
                     m = 0.5 * (a + b)
                     a, b = (m, b) if f(np.clip(z + m * dd, 0, 1)) >= thr else (a, m)
                 reach.append(a)
