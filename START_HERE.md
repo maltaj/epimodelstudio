@@ -14,6 +14,9 @@ Nothing is uploaded anywhere. The page and the analysis both run on your compute
 4. Your browser opens at **http://127.0.0.1:8000**. If it does not, type that address in yourself.
 5. Keep the black window open while you work. To stop, press `Ctrl+C` in it or close it.
 
+## Fitting to data (candidate versions only)
+If this folder holds `FITTING_GUIDE.md`, it is a candidate with fitting. Read that guide before you use the Data tab, and fill in `FEEDBACK_FITTING.md` afterwards.
+
 ## Your work
 - **Saved projects stay in your browser** and belong to the address. Always use `http://127.0.0.1:8000` (not `localhost`, which counts as a different address). If port 8000 is busy because another copy is still running, the program uses the next port and says so; projects saved at 8000 will not show there. Close the other copy and start again.
 - **Back up with File > Export project.** The file keeps the model and the layout. Open it later (or on another computer) with File > Import. File > Export model writes the plain model file used by the command-line engine.
