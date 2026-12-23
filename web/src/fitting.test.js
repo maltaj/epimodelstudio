@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { blockers, budgetText, buildJob, buildSettings, defaultMapping, defaultSpec, isStale, JOB_SCHEMA, mappingProblems, progressText, suggestBounds, ticksOf, timeIsNumeric, withNoise , stockParts, toggleCompartment } from "./fitting.js";
+import { blockers, budgetText, buildJob, buildSettings, defaultMapping, defaultSpec, isStale, JOB_SCHEMA, mappingProblems, progressText, suggestBounds, ticksOf, timeIsNumeric, withNoise , stockParts, toggleCompartment, withOrigin } from "./fitting.js";
 
 const inspect = {
   headers: ["date", "cases", "deaths", "region"], time_column: "date",
@@ -165,5 +165,33 @@ describe("a count that is a sum of compartments", () => {
   });
   it("never leaves a sum empty", () => {
     expect(toggleCompartment("I", "I", comps)).toBe("I");
+  });
+});
+
+describe("origin", () => {
+  const base = { series: [{ name: "a" }] };
+  it("is off by default and can be switched off again", () => {
+    expect(base.origin).toBeUndefined();
+    const on = withOrigin(base, {});
+    expect(on.origin).toEqual({ value: 0, fit: false });
+    expect(withOrigin(on, null).origin).toBeUndefined();
+  });
+  it("a fixed origin carries only its value", () => {
+    expect(withOrigin(base, { value: 3 }).origin).toEqual({ value: 3, fit: false });
+  });
+  it("a fitted origin carries min, max and start, inside the bounds", () => {
+    const o = withOrigin(withOrigin(base, { value: 3 }), { fit: true }).origin;
+    expect(o).toEqual({ value: 3, fit: true, min: 0, max: 10, start: 3 });
+    const wide = withOrigin(base, { value: 20, fit: true }).origin;
+    expect(wide.max).toBe(40);
+    expect(wide.start).toBe(20);
+  });
+  it("switching fit off drops the bounds", () => {
+    const o = withOrigin(withOrigin(base, { value: 2, fit: true }), { fit: false }).origin;
+    expect(o).toEqual({ value: 2, fit: false });
+  });
+  it("is kept when the data are read again", () => {
+    const sp = withOrigin(base, { value: 4 });
+    expect(defaultSpec({ series: [{ name: "a" }] }, sp).origin).toEqual({ value: 4, fit: false });
   });
 });

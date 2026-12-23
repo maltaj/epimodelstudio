@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api.js";
 import NumberInput from "./NumberInput.jsx";
-import { blockers, budgetText, stockParts, toggleCompartment, defaultMapping, defaultSpec, mappingProblems, NOISE, progressText, QUANTITIES, SCALES, suggestBounds, ticksOf, TIME_UNITS, timeIsNumeric, withNoise } from "../fitting.js";
+import { blockers, budgetText, stockParts, toggleCompartment, defaultMapping, defaultSpec, mappingProblems, NOISE, progressText, QUANTITIES, SCALES, suggestBounds, ticksOf, TIME_UNITS, timeIsNumeric, withNoise, withOrigin } from "../fitting.js";
 
 const MAX_FILE = 2000000;
 const patchSeries = (spec, name, fn) => ({ ...spec, series: spec.series.map((s) => (s.name === name ? fn(s) : s)) });
@@ -211,7 +211,18 @@ export default function DataTab({ model, fit, setFit, preview, previewState, val
                 onChange={(e) => setFit((f) => ({ ...f, confirmed: e.target.checked ? { spec_sha256: preview.spec_sha256, data_sha256: preview.data_sha256 } : null }))} />
                 This is how my data should be read.</label>
 
-              <h4>5. Initial values to fit</h4>
+              <h4>5. When the epidemic began</h4>
+              <p className="hint">By default time zero is the first date in your file. If the epidemic started earlier, say how long before. Fitting this together with the starting number infected gives a very flat result, because the two trade off in early growth: fit one and fix the other.</p>
+              <label className="check"><input type="checkbox" checked={!!spec.origin} disabled={running} onChange={(e) => setSpec((sp) => withOrigin(sp, e.target.checked ? {} : null))} /> The epidemic began before the first date</label>
+              {spec.origin && (
+                <div className="ticks">
+                  <span className="dur"><NumberInput label="Time before the first date" min={0} value={spec.origin.value} onCommit={(x) => setSpec((sp) => withOrigin(sp, { value: x, ...(sp.origin.fit ? { start: x } : {}) }))} /> <span className="hint">{(preview.candidates && preview.candidates.time_unit) || "time units"}</span>
+                    <label className="check"><input type="checkbox" checked={!!spec.origin.fit} onChange={(e) => setSpec((sp) => withOrigin(sp, { fit: e.target.checked }))} /> fit it</label></span>
+                  {spec.origin.fit && <span className="bounds">{["min", "max", "start"].map((k) => <NumberInput key={k} label={`${k} of the time before the first date`} min={0} value={spec.origin[k]} onCommit={(x) => setSpec((sp) => withOrigin(sp, { [k]: x }))} />)}</span>}
+                </div>
+              )}
+
+              <h4>6. Initial values to fit</h4>
               <p className="hint">Rates are ticked in the Model tab, under Parameters. Starting numbers of people can also be fitted.</p>
               {preview.candidates.initial.map((c) => {
                 const t = initial[c.compartment];
@@ -225,7 +236,7 @@ export default function DataTab({ model, fit, setFit, preview, previewState, val
             </>
           )}
 
-          <h4>6. Fit</h4>
+          <h4>7. Fit</h4>
           <label className="check"><input type="checkbox" checked={options.profile} disabled={running} onChange={(e) => setOptions({ profile: e.target.checked })} /> Intervals for each estimate (profile likelihood)</label>
           <label className="check"><input type="checkbox" checked={options.region} disabled={running} onChange={(e) => setOptions({ region: e.target.checked })} /> A band around the fitted curve, and the range of R0</label>
           <label className="check"><input type="checkbox" checked={options.identifiability} disabled={running} onChange={(e) => setOptions({ identifiability: e.target.checked })} /> Check whether the data can separate the fitted quantities</label>

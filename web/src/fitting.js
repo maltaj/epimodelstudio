@@ -51,7 +51,19 @@ export function defaultSpec(data, old = null) {
   const keep = Object.fromEntries(((old && old.series) || []).map((s) => [s.name, s]));
   return {
     series: ((data && data.series) || []).map((s) => keep[s.name] || { name: s.name, noise: "negbin", reporting_fraction: { value: 1, fit: false }, dispersion: { value: 0.1, fit: false } }),
+    ...(old && old.origin ? { origin: old.origin } : {}),
   };
+}
+
+/** The spec with the time before the first row (model time zero lies this far before it): null switches it off, a patch changes it.
+ *  A fitted origin carries min, max and start; a fixed one only its value, so the server never sees a bound beside a fixed number. */
+export function withOrigin(spec, patch) {
+  const { origin, ...rest } = spec;
+  if (patch === null) return rest;
+  const o = { value: 0, fit: false, ...(origin || {}), ...patch };
+  if (!o.fit) return { ...rest, origin: { value: o.value, fit: false } };
+  const value = o.value, max = o.max !== undefined ? o.max : Math.max(10, 2 * value);
+  return { ...rest, origin: { value, fit: true, min: o.min !== undefined ? o.min : 0, max, start: o.start !== undefined ? o.start : Math.min(Math.max(value, 0), max) } };
 }
 
 /** The series of a spec with a new noise family: only the fields that belong to it are kept, so the server never sees a dispersion beside Poisson. */

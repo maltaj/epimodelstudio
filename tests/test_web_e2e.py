@@ -840,6 +840,21 @@ def test_a_count_can_be_the_sum_of_several_compartments_and_the_reading_says_so(
     pw.expect(group.get_by_label("R", exact=True)).to_be_checked()
 
 
+def test_the_start_date_can_be_set_fitted_and_the_reading_says_so(page, tmp_path):
+    read_data(page, tmp_path)
+    page.get_by_role("button", name="The first day of the period").click()
+    page.wait_for_selector("text=This is how my data should be read", timeout=15000)
+    page.get_by_label("The epidemic began before the first date").check()
+    page.get_by_label("Time before the first date").fill("3")
+    page.get_by_label("fit it").last.check()
+    pw.expect(page.get_by_label("max of the time before the first date")).to_have_value("10")
+    pw.expect(page.get_by_label("min of the time before the first date")).to_have_value("0")
+    pw.expect(page.locator(".datatab")).to_contain_text("This is how my data should be read", timeout=15000)
+    pw.expect(page.get_by_label("This is how my data should be read.")).not_to_be_checked()   # a change of the reading must be confirmed again
+    page.get_by_label("The epidemic began before the first date").uncheck()
+    pw.expect(page.get_by_label("Time before the first date")).to_have_count(0)
+
+
 def test_a_fit_runs_from_the_file_to_a_labelled_result_and_goes_stale_when_the_model_changes(page, tmp_path):
     read_data(page, tmp_path)
     page.get_by_role("button", name="The first day of the period").click()

@@ -32,7 +32,7 @@ The result carries a fourth label, **ESTIMATED**. It means: these values were es
 
 ## What this does not do
 - Rates that change with time (seasonal or controlled): not supported.
-- A fitted start date (the time at which the epidemic began) is available only in a job file (`origin` in the observation spec with `fit: true`, `min`, `max`); the Data tab does not have a control for it yet. Fitting it together with the initial number infected gives a very flat region, because the two trade off in early growth: fit one and fix the other. Without it, the first data date is time zero, and you can fix an earlier start with a blank first row.
+- Caveat on the fitted start date (the time at which the epidemic began), which can be set in the Data tab (section 5, "When the epidemic began") or in a job file (`origin` in the observation spec). Fitting it together with the initial number infected gives a very flat region, because the two trade off in early growth: fit one and fix the other. Without it, the first data date is time zero, and you can fix an earlier start with a blank first row.
 - Reporting delays, age groups, several regions fitted together with shared parameters, stochastic models.
 - A band that includes the noise of the observations (the band is for the expected curve).
 - A profile interval for R0 itself (the range of R0 is over sampled parameter sets).
