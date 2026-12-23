@@ -821,6 +821,25 @@ def test_the_data_tab_will_not_fit_until_the_reading_is_confirmed_and_something_
     pw.expect(go).to_be_disabled(timeout=15000)
 
 
+def test_a_count_can_be_the_sum_of_several_compartments_and_the_reading_says_so(page, tmp_path):
+    f = tmp_path / "cases.csv"; f.write_text(FIT_CSV)
+    page.get_by_role("tab", name="Setup").click()
+    page.get_by_label("Time unit").select_option("day")
+    page.get_by_role("tab", name="Data").click()
+    page.set_input_files("input[type=file][accept*='csv']", str(f))
+    page.get_by_label("Quantity 1").select_option("I")
+    group = page.get_by_role("group", name="Compartments added up for cases")
+    pw.expect(group).to_be_visible()
+    group.get_by_label("R", exact=True).check()
+    pw.expect(page.get_by_label("Quantity 1")).to_have_value("I+R")
+    page.get_by_role("button", name="Read the file with these choices").click()
+    page.wait_for_selector("text=the sum of the compartments I and R", timeout=15000)
+    group.get_by_label("I", exact=True).uncheck()
+    group.get_by_label("R", exact=True).click()                          # the last compartment cannot be taken away
+    pw.expect(page.get_by_label("Quantity 1")).to_have_value("R")
+    pw.expect(group.get_by_label("R", exact=True)).to_be_checked()
+
+
 def test_a_fit_runs_from_the_file_to_a_labelled_result_and_goes_stale_when_the_model_changes(page, tmp_path):
     read_data(page, tmp_path)
     page.get_by_role("button", name="The first day of the period").click()

@@ -184,3 +184,4 @@ button.accent { border-color: #2f5bd0; color: #2f5bd0; font-weight: 600; }
 .fitfig { max-width: 100%; max-height: 320px; border: 1px solid var(--line); border-radius: 6px; margin: 8px 0; }
 .fitresults li.failed { color: #6b1b16; }
 .fitresults details { margin: 6px 0; } .fitresults ul { padding-left: 20px; }
+.datatab .sumbox { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; margin-top: 6px; font-size: 13px; }

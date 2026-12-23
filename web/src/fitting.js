@@ -2,6 +2,14 @@
 // and deciding what still blocks a fit. No network and no React here, so each rule is tested on its own.
 export const JOB_SCHEMA = "epimodelstudio-fit-job/1";
 export const QUANTITIES = { new_infections: "New infections in each reporting period", cumulative_new_infections: "Cumulative new infections" };
+/** The compartments a stock quantity adds up (“I+R+D” gives ["I","R","D"]); empty for a flow quantity. */
+export const stockParts = (q) => (!q || q in QUANTITIES ? [] : String(q).split("+").map((x) => x.trim()).filter(Boolean));
+/** Add or take away one compartment of a sum, written in the model's own order; the last one cannot be taken away. */
+export function toggleCompartment(quantity, compartment, compartments) {
+  const have = new Set(stockParts(quantity));
+  if (have.has(compartment)) { if (have.size === 1) return quantity; have.delete(compartment); } else have.add(compartment);
+  return compartments.filter((c) => have.has(c)).join("+");
+}
 export const NOISE = { negbin: "Negative binomial (counts that vary more than Poisson)", poisson: "Poisson (counts)", gaussian: "Gaussian (a measured quantity)" };
 export const SCALES = { identity: "as it is", sqrt: "square root", log1p: "log(1 + x)" };
 export const TIME_UNITS = ["hour", "day", "week", "month", "year"];

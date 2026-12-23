@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api.js";
 import NumberInput from "./NumberInput.jsx";
-import { blockers, budgetText, defaultMapping, defaultSpec, mappingProblems, NOISE, progressText, QUANTITIES, SCALES, suggestBounds, ticksOf, TIME_UNITS, timeIsNumeric, withNoise } from "../fitting.js";
+import { blockers, budgetText, stockParts, toggleCompartment, defaultMapping, defaultSpec, mappingProblems, NOISE, progressText, QUANTITIES, SCALES, suggestBounds, ticksOf, TIME_UNITS, timeIsNumeric, withNoise } from "../fitting.js";
 
 const MAX_FILE = 2000000;
 const patchSeries = (spec, name, fn) => ({ ...spec, series: spec.series.map((s) => (s.name === name ? fn(s) : s)) });
@@ -115,7 +115,17 @@ export default function DataTab({ model, fit, setFit, preview, previewState, val
                       <select aria-label={`Quantity ${i + 1}`} value={s.quantity} onChange={(e) => set({ quantity: e.target.value })}>
                         {Object.entries(QUANTITIES).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
                         <optgroup label="People in a compartment at the time of the row">{model.compartments.map((c) => <option key={c} value={c}>{c}</option>)}</optgroup>
-                      </select></div>
+                        {stockParts(s.quantity).length > 1 && <option value={s.quantity}>{`The sum ${s.quantity.split("+").join(" + ")}`}</option>}
+                      </select>
+                      {stockParts(s.quantity).length > 0 && (
+                        <div className="sumbox" role="group" aria-label={`Compartments added up for ${s.name}`}>
+                          <span className="hint">The count is the sum of these compartments (for example cases = I + R + D):</span>
+                          {model.compartments.map((c) => (
+                            <label className="check" key={c}><input type="checkbox" checked={stockParts(s.quantity).includes(c)}
+                              onChange={() => set({ quantity: toggleCompartment(s.quantity, c, model.compartments) })} /> {c}</label>
+                          ))}
+                        </div>
+                      )}</div>
                   </div>
                 );
               })}

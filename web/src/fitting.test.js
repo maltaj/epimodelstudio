@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { blockers, budgetText, buildJob, buildSettings, defaultMapping, defaultSpec, isStale, JOB_SCHEMA, mappingProblems, progressText, suggestBounds, ticksOf, timeIsNumeric, withNoise } from "./fitting.js";
+import { blockers, budgetText, buildJob, buildSettings, defaultMapping, defaultSpec, isStale, JOB_SCHEMA, mappingProblems, progressText, suggestBounds, ticksOf, timeIsNumeric, withNoise , stockParts, toggleCompartment } from "./fitting.js";
 
 const inspect = {
   headers: ["date", "cases", "deaths", "region"], time_column: "date",
@@ -147,5 +147,23 @@ describe("showing a fit", () => {
     expect(stoppedStages(null)).toEqual([]);
     const c = checkSummary({ checks: [{ status: "pass" }, { status: "FAIL", name: "x" }] });
     expect(c).toMatchObject({ total: 2, passed: 1 }); expect(c.failed[0].name).toBe("x");
+  });
+});
+
+describe("a count that is a sum of compartments", () => {
+  const comps = ["S", "E", "I", "R", "D"];
+  it("reads the parts of a compartment, of a sum, and of a flow quantity", () => {
+    expect(stockParts("I")).toEqual(["I"]);
+    expect(stockParts("I+R+D")).toEqual(["I", "R", "D"]);
+    expect(stockParts("new_infections")).toEqual([]);
+    expect(stockParts("cumulative_new_infections")).toEqual([]);
+  });
+  it("adds a compartment in the model's order and takes one away", () => {
+    expect(toggleCompartment("D", "I", comps)).toBe("I+D");
+    expect(toggleCompartment("I+D", "R", comps)).toBe("I+R+D");
+    expect(toggleCompartment("I+R+D", "R", comps)).toBe("I+D");
+  });
+  it("never leaves a sum empty", () => {
+    expect(toggleCompartment("I", "I", comps)).toBe("I");
   });
 });

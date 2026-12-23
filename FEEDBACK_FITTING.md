@@ -57,7 +57,6 @@ One block for each problem.
 2. Rank the three you would want most (1, 2, 3):
    - Rates that change with time (seasonal, interventions): ____
    - A fitted start date: ____
-   - A quantity that adds compartments (for example cases = I + R + D): ____
    - Reporting delay: ____
    - Several regions fitted together: ____
    - A band that includes observation noise: ____
@@ -77,7 +76,7 @@ What was confusing, slow or annoying? What did you like? ______
 ---
 
 ## Notes for the owner (remove before sending)
-- **What the questions measure.** Task B's reading-sentences item tests the confirmation step, which is the main protection against reading a file wrongly. Task C measures whether ESTIMATED, the intervals and the identifiability statement are understood; it is the fitting counterpart of the label-reading task in the first form. Section 5's ranking feeds the decision on the fitted start date, the sum-of-compartments quantity and time-varying rates (the last is not built).
+- **What the questions measure.** Task B's reading-sentences item tests the confirmation step, which is the main protection against reading a file wrongly. Task C measures whether ESTIMATED, the intervals and the identifiability statement are understood; it is the fitting counterpart of the label-reading task in the first form. Section 5's ranking feeds the decision on the fitted start date and time-varying rates (the last is not built).
 - **Do not coach** on Task C: if asked what ESTIMATED means, say you will explain afterwards.
 - **Task A needs `validation/boarding_school_flu`** (in the zip) and uses the command line, because that job's model is a document and not a library template. A walk-through of the Data tab for it is not written.
 - **Consent, storage and ethics** are undecided in the paper plan. The attachments contain the researcher's data.

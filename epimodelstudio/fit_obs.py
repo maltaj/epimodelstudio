@@ -1,7 +1,7 @@
 """Observation model and likelihood for fitting (fitting, step 3).
 
 An observation model says how model quantities become the numbers in a data file:
-  quantity            a compartment (a stock, read at the time of the observation), `new_infections` (a flow, added up over the reporting
+  quantity            a compartment, or a sum of compartments written `I+R+D` (a stock, read at the time of the observation), `new_infections` (a flow, added up over the reporting
                       period) or `cumulative_new_infections` (a running count since model time zero, plus an optional baseline);
   reporting fraction  the share of the model quantity that appears in the data (fixed, or fitted);
   noise               Poisson, negative binomial (variance mu + phi mu^2, phi fitted or fixed) or Gaussian on a stated scale (identity,
@@ -277,6 +277,11 @@ class Likelihood:
                             "data. Give 'interval' (for example {\"value\": 1, \"unit\": \"week\"}).")
         return med
 
+    def _stock(self, states, q):
+        """The simulated size of a compartment, or of a sum of compartments (`I+R+D`), at every grid time."""
+        parts = FD.stock_parts(q, self.model.compartments)
+        return sum(states[self.model.compartments.index(p)] for p in parts)
+
     def reading(self):
         """How each series was read, in plain words, for the researcher to confirm before fitting (the interface shows these sentences).
         Returns a list of dicts: name, text, and for new-infection series the reporting period and the anchor."""
@@ -298,7 +303,9 @@ class Likelihood:
                 out.append(dict(name=c["name"], text=f"{c['name']}: row {first} = total new infections from the start up to that date, plus a baseline of "
                                 f"{c.get('baseline', 0.0):g}.", anchor=None, period=None, time_unit=tu))
             else:
-                out.append(dict(name=c["name"], text=f"{c['name']}: row {first} = the number in compartment {q} on that date (a snapshot, not a count over a period).",
+                parts = FD.stock_parts(q, self.model.compartments)
+                what = f"the number in compartment {q}" if len(parts) == 1 else f"the sum of the compartments {', '.join(parts[:-1])} and {parts[-1]}"
+                out.append(dict(name=c["name"], text=f"{c['name']}: row {first} = {what} on that date (a snapshot, not a count over a period).",
                                 anchor=None, period=None, time_unit=tu))
         r = getattr(self.data, "reading", None)
         if r:
@@ -374,7 +381,7 @@ class Likelihood:
                 out[c["name"]] = c.get("baseline", 0.0) + rho * np.maximum(counts[gi][s["idx"]], 0.0)
                 continue
             else:
-                mean = states[self.model.compartments.index(s["q"])][s["idx"]]
+                mean = self._stock(states, s["q"])[s["idx"]]
             out[c["name"]] = rho * np.maximum(mean, 0.0)
         return out
 
@@ -411,7 +418,7 @@ class Likelihood:
                 gi = self._groups.index(s["group_key"])
                 out[c["name"]] = c.get("baseline", 0.0) + rho * np.maximum(counts[gi][at(times)], 0.0)
             else:
-                out[c["name"]] = rho * np.maximum(states[self.model.compartments.index(s["q"])][at(times)], 0.0)
+                out[c["name"]] = rho * np.maximum(self._stock(states, s["q"])[at(times)], 0.0)
         return dict(times=times, series=out)
 
     def terms(self, theta=None):

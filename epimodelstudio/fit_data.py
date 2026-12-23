@@ -26,6 +26,19 @@ SERIES_KEYS = {"column", "indicator", "name", "quantity"}
 MAPPING_KEYS = {"time", "series", "filter", "sum_over", "indicator"}
 
 
+def stock_parts(quantity, compartments):
+    """The compartments a stock quantity adds up: ["I"] for a compartment, ["I", "R", "D"] for "I+R+D" (a sum of different compartments of the
+    model read at the same time, for example cases = I + R + D). None when the text is not a compartment or such a sum."""
+    if not isinstance(quantity, str):
+        return None
+    parts = [p.strip() for p in quantity.split("+")]
+    if quantity in compartments:
+        return [quantity]
+    if len(parts) < 2 or len(set(parts)) != len(parts) or any(p not in compartments for p in parts):
+        return None
+    return parts
+
+
 class DataError(ValueError):
     """The data file or its mapping cannot be used; the message says what to fix."""
 
@@ -371,10 +384,10 @@ class Dataset:
     # ---- connecting to a model
     def validate_for_model(self, model):
         """Each series must measure a compartment of the model or one of the special flows. Returns notes; raises DataError otherwise."""
-        bad = [(s["name"], s["quantity"]) for s in self.series if s["quantity"] not in model.compartments and s["quantity"] not in OBS_SPECIAL]
+        bad = [(s["name"], s["quantity"]) for s in self.series if s["quantity"] not in OBS_SPECIAL and stock_parts(s["quantity"], model.compartments) is None]
         if bad:
-            raise DataError(f"Series {bad[0][0]!r} measures {bad[0][1]!r}, which is not a compartment of the model ({', '.join(model.compartments)}) "
-                            f"or one of {', '.join(OBS_SPECIAL)}.")
+            raise DataError(f"Series {bad[0][0]!r} measures {bad[0][1]!r}, which is not a compartment of the model ({', '.join(model.compartments)}), "
+                            f"a sum of different compartments written like I+R+D, or one of {', '.join(OBS_SPECIAL)}.")
         return []
 
     def elapsed(self, model, origin_index=0):

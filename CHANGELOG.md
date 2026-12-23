@@ -2,6 +2,8 @@
 
 ## Unreleased (branch fitting-v2)
 
+- A fitted series can measure the sum of several compartments (cases = I + R + D, written `I+R+D` in the data record, ticked in the Data tab under "It measures"). The prediction, the smooth curve, the reading sentence ("the sum of the compartments I, R and D") and the validation of a series against the model all use it; the compartments must be different and all in the model. Tests: `tests/test_fit_sum.py` (15, five mutations caught), vitest and one Chrome test. Removes the "no sum of compartments" limit.
+
 - Candidate 0.12.0rc1 for researchers with their own data: version set to 0.12.0rc1; `FITTING_GUIDE.md` (what a fit gives, the Data tab steps, what is not done) and `FEEDBACK_FITTING.md` (a feedback form with a task on reading ESTIMATED, the intervals and the identifiability statement); a pointer in START_HERE.md. Nothing in the engine changes. Not merged into `main`; the course keeps 0.11.3.
 
 - The convergence check of the optimiser (check row "gradient") no longer fails falsely on sharply peaked likelihoods: it now steps by a tenth of each quantity's own standard deviation and passes when the Newton decrement (the log-likelihood the remaining gradient could still gain) is under 0.05; flat directions keep the old absolute rule (gradient under 0.1) and negative curvature fails. The record gains `newton_decrement` and `convergence_note`. Six new tests, six mutations caught; the three Ebola reproductions now pass every check.
