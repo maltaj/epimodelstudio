@@ -2,6 +2,8 @@
 
 ## Unreleased (branch fitting-v2)
 
+- Help > Limits gains a note on how to start the model earlier than the first date (a blank first row, or "When the epidemic began"). `web/dist` rebuilt. Not in rc2.
+
 - Candidate 0.12.0rc2: rc1 plus the sum of compartments, the fitted start date, the gradient-check fix and the identifiability change. Version set to 0.12.0rc2. Full suite: 1143 passed, 3 skipped.
 
 - A fitted start date (time origin): a top-level `origin` in the observation spec, `{value, fit, min, max, start}` in the model's time unit, puts model time zero `origin` before the first data row; with `fit: true` (and a `max`) it is estimated with its own profile interval and is part of the identifiability test. Cumulative series count from model time zero. Rows cut off by an `anchor:"end"` period are decided at the smallest origin, so the data used do not change while the origin moves. A spec without `origin` is unchanged (same hash). Set in the Data tab (new section 5, "When the epidemic began": a tick, the time before the first date, an optional "fit it" with min, max and start; changing it asks for the reading to be confirmed again) or in a job file. Origin and the initial number infected are nearly confounded in early growth, so fitting both gives a wide, flat region. Identifiability now leaves out random points whose two step sizes disagree by 1 % or more (the result notes how many) instead of failing the whole check; found with a fitted origin. Tests: `tests/test_fit_origin.py` (22, six mutations caught), 5 vitest, one Chrome test.
