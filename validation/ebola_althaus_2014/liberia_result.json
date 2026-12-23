@@ -1,0 +1,47 @@
+{
+ "country": "liberia",
+ "n_rows": 22,
+ "theta": {
+  "beta": 0.2826708972767628,
+  "f": 0.7097902016008895
+ },
+ "loglik": -190.2743258317334,
+ "R0": 1.5857837337226395,
+ "checks": [
+  [
+   "start_not_better",
+   "pass"
+  ],
+  [
+   "reevaluate",
+   "pass"
+  ],
+  [
+   "gradient",
+   "FAIL"
+  ]
+ ],
+ "intervals": {
+  "beta": [
+   0.28214981177255394,
+   0.2831885800124851,
+   false,
+   false
+  ],
+  "f": [
+   0.6859014666488301,
+   0.7344148957412961,
+   false,
+   false
+  ]
+ },
+ "R0_interval": [
+  1.5828604440440277,
+  1.5886879338700415
+ ],
+ "profile_checks": [
+  "pass",
+  "pass",
+  "pass"
+ ]
+}

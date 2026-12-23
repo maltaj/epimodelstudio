@@ -2,6 +2,8 @@
 
 ## Unreleased (branch fitting-v2)
 
+- Second published fit reproduced (`validation/ebola_althaus_2014/`): Althaus (2014) SEIR fits to cumulative Ebola cases and deaths, Poisson noise, for Guinea, Sierra Leone and Liberia (the last two with the primary-case date fixed). Estimates agree with the paper's Table 2 to its digits; Guinea's intervals agree. Found: the gradient convergence check fails falsely on sharply peaked likelihoods (finite-difference truncation; Newton decrement 1.2e-7), which would make such a fit NOT DECIDED. Not changed yet; a fix is proposed in the README for the owner's decision.
+
 - Reproduction of a published fit (`validation/boarding_school_flu/`): the 1978 English boarding school influenza data fitted as in arXiv:2211.03421 (closed SIR, Gaussian with sigma 15, I0 fitted). The tool gives beta 0.002310, gamma 0.4579, I0 0.616 against the published 0.00231, 0.458, 0.614; all checks pass; the profile intervals are consistent with the published region as read. Data, script, job file and record are kept.
 
 - Glossary gains "Identifiability" (32 terms; added to the glossary section of a report made with a fit), with a "What is identifiability?" chip on the Identifiability tab. The entry says the test is local, not a proof, leaves out noise parameters, and that a clean result does not mean narrow intervals. `web/dist` rebuilt.
