@@ -5,6 +5,7 @@ DERIVED / CHECKED NUMERICALLY / NOT DECIDED then hold AT THE FITTED VALUES; they
 themselves carry ESTIMATED (or NOT DECIDED when a cross-check of the fit failed). Nothing here changes a report made without a fit.
 """
 import html as _html
+import os
 
 from . import fit_record as FR
 from .fit_opt import FitError
@@ -161,3 +162,70 @@ def section_markdown(rec, badge, fig=None):
     out.append(f"Model as fitted (SHA-256): `{h['model']}`. Data as read: `{h['data']}`. Specification: `{h['spec']}`. Fit settings: `{h['settings']}`. "
                f"Fit record: `{rec['fit_record_sha256']}`. The analysis above uses the model with the fitted values put in, so its model hash differs from the first one.\n")
     return out
+
+
+_TEX_CHARS = {"–": "--", "—": "---", "‘": "`", "’": "'", "“": "``", "”": "''", "…": "\\ldots{}", "≤": "$\\le$", "≥": "$\\ge$", "≈": "$\\approx$",
+              "×": "$\\times$", "·": "$\\cdot$", "±": "$\\pm$", "→": "$\\to$", "✔": "pass", "✘": "FAILED", "−": "$-$", "°": "$^\\circ$", "\u00a0": "~"}
+
+
+def tex_text(s):
+    """Plain text made safe for LaTeX: every special character escaped, and the few non-ASCII characters this section uses written in LaTeX."""
+    from .latex import esc
+    out = esc(str(s).replace("**", "").replace("`", ""))
+    for k, v in _TEX_CHARS.items():
+        out = out.replace(k, v)
+    return out
+
+
+def section_tex(rec, tag, fig=None):
+    """The same section as `section_markdown`, as LaTeX (a string). `tag` writes a label, as in latex.tag."""
+    t = tex_text
+    n, lvl = rec["n_observations"], rec.get("level")
+    o = [r"\section{Fitting to data} " + tag(rec["label"]), t(rec["statement"]) + "\n"]
+    if rec["label"] != FR.ESTIMATED:
+        o.append(r"\textbf{The fit is not decided.} " + "; ".join(t(x) for x in rec["label_reasons"]) + ". Treat the numbers below as unchecked.\n")
+    o.append(r"\subsection*{How the data were read}")
+    o.append(r"\begin{itemize}" + "".join(r"\item " + t(x["text"]) for x in rec["reading"]) + r"\end{itemize}")
+    o.append(f"There are {n} observations used. The data as read are in the fit record (\\texttt{{fit\\_record.json}} in the bundle).\n")
+    if fig:
+        o.append(r"\begin{figure}[H]\centering\includegraphics[width=.8\linewidth]{" + os.path.basename(fig) + r"}\caption{Data and fitted curve. Points: the data. Line: the model's "
+                 "expected value at the estimate. Shaded band (if shown): lowest and highest expected value over parameter sets inside the joint likelihood region; it is not a "
+                 "prediction interval, so many data points can lie outside it.}\\end{figure}")
+    o.append(r"\subsection*{Estimates}")
+    head = f"{lvl * 100:g}\\% interval" if lvl else "Interval"
+    o.append(r"\begin{table}[H]\centering\small\begin{tabular}{@{}llll@{}}\toprule Quantity & Estimate & " + head + r" & Status\\\midrule " +
+             r"\\ ".join(" & ".join(t(x) for x in row) for row in interval_rows(rec)) + r"\\\bottomrule\end{tabular}\end{table}")
+    o.append(r"\begin{itemize}" + "".join(r"\item " + t(x) for x in rec["sentences"]) + r"\end{itemize}")
+    reg = rec.get("region")
+    if reg:
+        o.append(r"\subsection*{Uncertainty band and $R_0$}")
+        o.append(t(reg["description"]))
+        r0 = reg.get("r0")
+        if r0 and r0.get("available"):
+            o.append(t(f"R0 at the estimate is {_fmt(r0['estimate'])}; over {r0['n_sets']} sets (the estimate and the sampled sets) it ranges from {_fmt(r0['lower'])} to "
+                       f"{_fmt(r0['upper'])} ({_fmt(100 * r0['fraction_above_one'])} % of the sets above 1). {r0['note'][:1].upper() + r0['note'][1:]}. Sampled, not a profile interval."))
+        elif r0:
+            o.append(t("R0 over the sampled sets is not available: " + str(r0.get("reason", ""))))
+    ident = rec.get("identifiability")
+    if ident:
+        o.append(r"\subsection*{Can these data tell the quantities apart?}")
+        o.append(tag(ident["label"]) + " " + t(_cap(ident["description"].split(": ", 1)[1] if ": " in ident["description"] else ident["description"])))
+    cmp_ = rec.get("comparison")
+    if cmp_:
+        o.append(r"\subsection*{Model comparison}")
+        o.append(t(str(cmp_.get("note", ""))))
+    fails = [c for c in rec["checks"] if c["status"] == "FAIL"]
+    o.append(r"\subsection*{Checks on the fit}")
+    o.append(f"{len(rec['checks']) - len(fails)} of {len(rec['checks'])} checks passed.")
+    o.append(r"\begin{itemize}\small" + "".join(
+        r"\item " + (r"\textbf{FAILED} " if c["status"] != "pass" else r"\textbf{pass} ") + f"({t(c['source'])}) " + t(c["name"]) + (": " + t(c["detail"]) if c["detail"] else "")
+        for c in rec["checks"]) + r"\end{itemize}")
+    o.append(r"\subsection*{What these numbers do not say}")
+    o.append(r"\begin{itemize}" + "".join(r"\item " + t(x) for x in rec["limitations"]) + r"\end{itemize}")
+    h = rec["hashes"]
+    o.append(r"\subsection*{Record}")
+    o.append("\\begin{itemize}\\footnotesize " + "".join(
+        r"\item " + k + r": \texttt{" + v[:32] + r"}\newline\texttt{" + v[32:] + "}" for k, v in
+        (("Model as fitted (SHA-256)", h["model"]), ("Data as read", h["data"]), ("Specification", h["spec"]), ("Fit settings", h["settings"]), ("Fit record", rec["fit_record_sha256"]))) + r"\end{itemize}")
+    o.append("The analysis in this report uses the model with the fitted values put in, so its model hash differs from the first one.")
+    return "\n\n".join(o)

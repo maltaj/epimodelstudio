@@ -10,6 +10,7 @@ from . import verify as V
 from . import repro as RP
 from . import cite as CITE
 from .summary import summary as make_summary
+from . import fit_report as FRR
 
 L = sp.latex
 def P(name): return sp.latex(sp.Symbol(name))
@@ -54,11 +55,16 @@ def build_tex(m, r, figs):
          r"\begin{document}\maketitle",
          r"\noindent Every result carries a label: \textsc{[derived]} (derived symbolically), \textsc{[checked numerically]} "
          r"(evaluated at the given parameter values) or \textsc{[not decided]}. Numerical evidence is never presented as proof.", ""]
+    _fit = r.get("fit")
+    if _fit:
+        T.insert(-1, FRR.tex_text(FRR.NOTE.replace("`", "")))
     _pl = PL.plain(m, r)
     T.append(r"\section*{What this analysis says}")
     T.append(esc(_pl["headline"]) + " " + tag(_pl["headline_label"]))
     T.append(r"\begin{itemize}" + "".join(r"\item " + esc(p["text"]) + " " + tag(p["label"]) for p in _pl["points"]) + r"\end{itemize}")
     T.append(esc(_pl["trust"]))
+    if _fit:
+        T.append(FRR.tex_text(FRR.plain_statement(_fit)))
     if _pl["cautions"]:
         T.append(r"\subsection*{Read with care}\begin{itemize}" + "".join(r"\item " + esc(c) for c in _pl["cautions"]) + r"\end{itemize}")
     T.append(r"\section*{Summary}")
@@ -176,6 +182,8 @@ def build_tex(m, r, figs):
             T.append(r"\begin{itemize}\small" + "".join(r"\item " + esc_mixed(c) for c in x["conditions"]) + r"\end{itemize}")
         if x["checks"]:
             T.append(r"\noindent\textit{Cross-check:} " + " ".join({"pass": r"\textbf{pass}", "FAIL": r"\textbf{FAILED}", "skipped": "skipped"}[c["status"]] + ": " + esc_mixed(c["name"]) + ". " + esc_mixed(c["detail"]) for c in x["checks"]))
+    if _fit:
+        T.append(FRR.section_tex(_fit, tag, r.get("fit_fig")))
     used = G.entries(PL.plain(m, r)["terms"])
     T.append(r"\appendix\section{Terms used in this report}")
     T.append(r"Plain-language definitions of the terms this report relies on, with an example, the formal statement and a source for each.")
@@ -239,5 +247,5 @@ def export(m, r, figs, outdir):
     with zipfile.ZipFile(os.path.join(outdir, "latex_bundle.zip"), "w") as z:
         z.write(os.path.join(outdir, "report.tex"), "report.tex")
         for f in os.listdir(outdir):
-            if f.endswith(".png") or f in ("model.json", "run_record.json"): z.write(os.path.join(outdir, f), f)
+            if f.endswith(".png") or f in ("model.json", "run_record.json", "model_before_fit.json", "fit_record.json"): z.write(os.path.join(outdir, f), f)
     return ok, log
