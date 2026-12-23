@@ -22,6 +22,7 @@ PUBLIC_FILES = {
     "report.tex": "application/x-tex", "latex_bundle.zip": "application/zip", "model.json": "application/json",
     "run_record.json": "application/json", "results.json": "application/json",
     "how_to_cite.txt": "text/plain; charset=utf-8", "reproducibility_bundle.zip": "application/zip",
+    "fit_record.json": "application/json", "model_before_fit.json": "application/json", "fit.png": "image/png",
     "diagram.png": "image/png", "timeseries.png": "image/png", "phase.png": "image/png", "sweep.png": "image/png",
     "sensitivity.png": "image/png", "bifurcation.png": "image/png",
 }
@@ -40,6 +41,9 @@ def kill_tree(proc):
         proc.kill()
     except OSError:
         pass
+
+
+FIT_GRACE_S = 300                    # seconds a fit may take beyond its time budget to analyse the model at the fitted values and write the report
 
 
 class Full(Exception):
@@ -133,21 +137,26 @@ class JobStore:
                 return jid
         return None
 
-    def submit(self, doc, key, name, model_hash, ip):
+    def submit(self, doc, key, name, model_hash, ip, kind="analysis", budget_s=None):
+        """Queue a job. kind 'analysis' (a model document; results are cached by `key`) or 'fit' (a fit job document; never cached, `budget_s` is its time budget)."""
         with self.lock:
-            cached = self.find_cached(key)
+            cached = self.find_cached(key) if kind == "analysis" else None
             if cached:
                 return cached, True
             active = sum(1 for j in os.listdir(self.root) if self._status(j) in (QUEUED, RUNNING))
             if active >= self.cfg.max_running + self.cfg.max_queued:
                 raise Full("The server is busy with other analyses. Please try again in a few minutes.")
+            if kind == "fit":
+                fits = sum(1 for j in os.listdir(self.root) if self._status(j) in (QUEUED, RUNNING) and (self._read_safe(j) or {}).get("kind") == "fit")
+                if fits >= self.cfg.max_fits:
+                    raise Full("A fit is already running or waiting. Wait for it to finish, or cancel it first.")
             if not self._rate_check(ip):
                 raise Full(f"Limit of {self.cfg.per_ip_per_hour} analyses per hour reached. Please try again later.")
             jid = uuid.uuid4().hex
             os.makedirs(self.dir(jid))
             with open(os.path.join(self.dir(jid), "input.json"), "w", encoding="utf-8") as fh:
                 json.dump(doc, fh)
-            self._write(jid, dict(id=jid, status=QUEUED, created=time.time(), key=key, name=name, model_hash=model_hash, error=None))
+            self._write(jid, dict(id=jid, status=QUEUED, created=time.time(), key=key, name=name, model_hash=model_hash, error=None, kind=kind, budget_s=budget_s))
         self.pool.submit(self._run, jid)
         return jid, False
 
@@ -197,12 +206,15 @@ class JobStore:
         env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONPATH=ROOT + os.pathsep + os.environ.get("PYTHONPATH", ""))
         kw = dict(creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)) if os.name == "nt" else dict(start_new_session=True)
         status, error = FAILED, None
+        is_fit = rec.get("kind") == "fit"
+        limit = (rec.get("budget_s") or 0) + FIT_GRACE_S if is_fit else self.cfg.job_timeout_s        # a fit gets its own budget plus time to write the report
+        what = "The fit" if is_fit else "The analysis"
         try:
             with open(os.path.join(d, "log.txt"), "w", encoding="utf-8") as log:
-                proc = subprocess.Popen([sys.executable, "-m", "epimodelstudio", "run", os.path.join(d, "input.json"), out],
+                proc = subprocess.Popen([sys.executable, "-m", "epimodelstudio", "fit" if is_fit else "run", os.path.join(d, "input.json"), out],
                                         stdout=log, stderr=subprocess.STDOUT, cwd=ROOT, env=env, **kw)
                 self.procs[jid] = proc
-                deadline = time.time() + self.cfg.job_timeout_s
+                deadline = time.time() + limit
                 code, cancelled = None, False
                 while code is None:                               # short waits, so a cancelled job frees its worker within about a second
                     try:
@@ -212,7 +224,7 @@ class JobStore:
                             kill_tree(proc); proc.wait(); cancelled = True; break
                         if time.time() > deadline:
                             kill_tree(proc); proc.wait()
-                            status, error = TIMEOUT, f"The analysis did not finish within {self.cfg.job_timeout_s} seconds and was stopped."
+                            status, error = TIMEOUT, f"{what} did not finish within {int(limit)} seconds and was stopped."
                             break
                 if cancelled:
                     return
@@ -220,7 +232,7 @@ class JobStore:
                     if code == 0 and os.path.exists(os.path.join(out, "results.json")):
                         status = DONE
                     else:
-                        error = "The analysis stopped with an error." if code else "The analysis finished without producing results."
+                        error = self._failure_text(out, code, what)
         except Exception as e:                                    # could not even start the child
             error = f"The analysis could not be started ({type(e).__name__})."
         finally:
@@ -234,10 +246,31 @@ class JobStore:
         except (KeyError, OSError):                   # the job folder was deleted while it ran
             return
 
+    @staticmethod
+    def _failure_text(out, code, what):
+        """The reason a fit gave (it writes fit_error.json for a problem with the job or the data), else a general sentence."""
+        try:
+            with open(os.path.join(out, "fit_error.json"), encoding="utf-8") as fh:
+                msg = json.load(fh).get("error")
+            if isinstance(msg, str) and msg.strip():
+                return msg.strip()[:1000]
+        except (OSError, ValueError):
+            pass
+        return f"{what} stopped with an error." if code else f"{what} finished without producing results."
+
     # ---------------------------------------------------------------- reading
     def get(self, jid):
         rec = self._read(jid)
         pub = {k: rec.get(k) for k in ("id", "status", "name", "model_hash", "error", "created", "started", "finished")}
+        pub["kind"] = rec.get("kind", "analysis")
+        if pub["kind"] == "fit":
+            pub["budget_s"] = rec.get("budget_s")
+            if rec["status"] == RUNNING:
+                try:
+                    with open(os.path.join(self.dir(jid), "out", "progress.json"), encoding="utf-8") as fh:
+                        pub["progress"] = json.load(fh)
+                except (OSError, ValueError):
+                    pub["progress"] = None
         if rec["status"] == QUEUED:                                 # tell the person what they are waiting behind
             others = [self._read_safe(j) for j in os.listdir(self.root) if j != jid]
             others = [o for o in others if o and o["status"] in (QUEUED, RUNNING)]

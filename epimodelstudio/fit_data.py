@@ -283,6 +283,42 @@ def _try_float(v):
         return None
 
 
+def inspect_csv(data):
+    """A first look at a CSV file, before any mapping: headings, the first rows, what kind of values each column holds (date, number or text),
+    the column that probably holds the time, and a hint when the time column repeats (a long-format file). Nothing is kept."""
+    headers, rows, src = read_table(data)
+    cols = []
+    for j, h in enumerate(headers):
+        vals = [r[j] for r in rows if r[j].strip().lower() not in MISSING]
+        nums = [_try_float(v) for v in vals]
+        if vals and all(n is not None for n in nums):
+            kind = "number"
+        else:
+            kind = "date" if vals and all(_is_date(v) for v in vals) else "text"
+        cols.append(dict(name=h, kind=kind, missing=len(rows) - len(vals)))
+    ti = next((j for j, c in enumerate(cols) if c["kind"] == "date"), None)
+    if ti is None:
+        for j, c in enumerate(cols):
+            if c["kind"] == "number" and all(r[j].strip() for r in rows):
+                nums = [float(r[j]) for r in rows]
+                if all(b > a for a, b in zip(nums, nums[1:])):
+                    ti = j
+                    break
+    hint = None
+    if ti is not None and len({r[ti] for r in rows}) < len(rows):
+        hint = _repeat_hint(headers, rows, ti)
+    return dict(headers=headers, columns=cols, preview=rows[:ST.FITJOB["preview_rows"]], n_rows=len(rows), source_sha256=src,
+                time_column=headers[ti] if ti is not None else None, repeats_hint=hint)
+
+
+def _is_date(v):
+    try:
+        FT._parse_one(v)
+        return True
+    except UnitError:
+        return False
+
+
 # ---------------------------------------------------------------------------------------------------- the dataset
 def _digest(time, time_unit, series, reading=None):
     body = dict(time=time, time_unit=time_unit, series=[dict(name=s["name"], quantity=s["quantity"], values=s["values"]) for s in series])

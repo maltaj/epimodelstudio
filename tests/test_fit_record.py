@@ -74,6 +74,14 @@ def test_a_fit_stopped_before_it_finished_is_not_labelled_estimated(parts):
     assert r["label"] == "NOT DECIDED" and "stopped before finishing" in r["label_reasons"][0]
 
 
+def test_a_stopped_profile_region_or_identifiability_test_keeps_the_estimate_but_says_the_extras_are_incomplete(parts):
+    for key, text in (("profile", "interval calculation was stopped"), ("region", "sampling of the likelihood region was stopped"), ("ident", "identifiability test was stopped")):
+        part = copy.copy(parts[key]); part.status = "stopped: time budget"
+        r = FR.build(parts["fit"], **{key: part})
+        assert r["label"] == "ESTIMATED" and any(text in x for x in r["limitations"]), key
+    assert not any("was stopped" in x for x in FR.build(parts["fit"], parts["profile"])["limitations"])
+
+
 def test_the_record_hash_changes_with_the_estimate_the_data_and_the_settings(rec):
     for path, value in ((("estimate", "beta"), 0.41), (("loglik",), -1.0), (("hashes", "data"), "0" * 64), (("hashes", "settings"), "1" * 64), (("n_observations",), 11)):
         r = copy.deepcopy(rec)

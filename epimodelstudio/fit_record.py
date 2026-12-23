@@ -86,6 +86,19 @@ def _limitations(n, profile, region, ident):
     return out
 
 
+def _stopped_notes(stopped, region):
+    """A stage after the fit that was stopped (time budget or cancel) leaves the estimate valid but its extras incomplete: say so in the record."""
+    out = []
+    if "profile" in stopped:
+        out.append("The interval calculation was stopped before it finished (time budget or cancel), so some or all intervals are missing. An estimate without an interval "
+                   "says nothing about how well the data determine it.")
+    if "region" in stopped:
+        out.append(f"The sampling of the likelihood region was stopped before it finished, so the band and the R0 range use only the {region.n_sets if region is not None else 0} sets drawn.")
+    if "identifiability" in stopped:
+        out.append("The identifiability test was stopped before it finished; its result is incomplete.")
+    return out
+
+
 def _sentences(estimate, intervals, level, n):
     out = []
     pc = f"{level * 100:g} %" if level else ""
@@ -139,7 +152,7 @@ def build(fit, profile=None, region=None, ident=None, compare=None, bands=True, 
         identifiability=ident.to_dict() if ident is not None else None, comparison=_clean(compare) if compare is not None else None,
         intervals=_clean({k: {f: v[f] for f in ("estimate", "lower", "upper", "lower_status", "upper_status", "lower_open", "upper_open")} for k, v in intervals.items()}),
         level=level, sentences=_sentences(estimate, intervals, level, n) if level else _sentences(estimate, {}, None, n),
-        limitations=_limitations(n, profile, region, ident), checks=checks)
+        limitations=_limitations(n, profile, region, ident) + _stopped_notes(stopped, region), checks=checks)
     rec = _clean(rec)
     rec["fit_record_sha256"] = record_sha256(rec)
     return rec

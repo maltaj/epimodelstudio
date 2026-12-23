@@ -24,6 +24,9 @@ class Config:
     max_compartments: int = field(default_factory=lambda: _int("EPIMODELSTUDIO_MAX_COMPARTMENTS", 25))
     max_flows: int = field(default_factory=lambda: _int("EPIMODELSTUDIO_MAX_FLOWS", 80))
     max_parameters: int = field(default_factory=lambda: _int("EPIMODELSTUDIO_MAX_PARAMETERS", 60))
+    max_data_body_bytes: int = field(default_factory=lambda: _int("EPIMODELSTUDIO_MAX_DATA_BODY_BYTES", 3_000_000))     # a data file (up to 2 MB of CSV) or a data record sent for fitting
+    max_fits: int = field(default_factory=lambda: _int("EPIMODELSTUDIO_MAX_FITS", 1))                        # fits running or waiting at the same time (a fit can take many minutes)
+    max_fit_budget_s: int = field(default_factory=lambda: _int("EPIMODELSTUDIO_MAX_FIT_BUDGET_S", 7200))     # the longest time budget a fit may ask for
     keep_hours: int = field(default_factory=lambda: _int("EPIMODELSTUDIO_KEEP_HOURS", 72))                   # finished runs are deleted after this long
     web_dir: str = field(default_factory=lambda: os.environ.get("EPIMODELSTUDIO_WEB_DIR", os.path.join(_ROOT, "web", "dist")))   # the built web app, served at /
     cors_origins: list = field(default_factory=lambda: [o for o in os.environ.get("EPIMODELSTUDIO_CORS_ORIGINS", "").split(",") if o.strip()])

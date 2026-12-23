@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 import epimodelstudio as E
-from epimodelstudio import repro, units as U
+from epimodelstudio import fit_data as FD, fit_job as FJ, repro, units as U
 from epimodelstudio.diagram import draw
 from epimodelstudio.settings import ENGINE_VERSION
 from epimodelstudio.validate import ModelError
@@ -79,6 +79,12 @@ def build_model(doc, cfg):
         if n > lim:
             raise HTTPException(422, f"This server accepts at most {lim} {what}; the model has {n}.")
     return m
+
+
+def _csv_of(body):
+    if not isinstance(body, dict) or not isinstance(body.get("csv"), str):
+        raise HTTPException(422, "Send the file's text in 'csv'.")
+    return body["csv"]
 
 
 def model_summary(m):
@@ -198,6 +204,78 @@ def create_app(cfg=None):
         if format == "svg":
             return Response(content=data, media_type="image/svg+xml", headers={"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox"})
         return Response(content=data, media_type="image/png")
+
+    # ------------------------------------------------------------------ data and fits
+    @app.post("/api/data/inspect")
+    async def data_inspect(request: Request):
+        body = await read_json(request, cfg.max_data_body_bytes)
+        try:
+            return FD.inspect_csv(_csv_of(body))
+        except FD.DataError as e:
+            raise HTTPException(422, str(e)) from None
+
+    @app.post("/api/data/read")
+    async def data_read(request: Request):
+        body = await read_json(request, cfg.max_data_body_bytes)
+        try:
+            ds = FD.load_csv(_csv_of(body), body.get("mapping"), body.get("numeric_time_unit"))
+        except FD.DataError as e:
+            raise HTTPException(422, str(e)) from None
+        try:
+            suggested = ds.suggest_time_unit()
+        except FD.DataError:
+            suggested = None
+        return dict(data=ds.to_dict(), summary=ds.summary(), notes=list(ds.notes), suggested_time_unit=suggested)
+
+    @app.post("/api/fits/preview")
+    async def fit_preview(request: Request):
+        body = await read_json(request, cfg.max_data_body_bytes)
+        if isinstance(body, dict) and "model" in body:
+            build_model(body["model"], cfg)                 # the same size limits as for an analysis
+        try:
+            return FJ.preview(body, cfg.max_fit_budget_s)
+        except FJ.JobError as e:
+            raise HTTPException(422, str(e)) from None
+
+    @app.post("/api/fits")
+    async def fit_submit(request: Request):
+        body = await read_json(request, cfg.max_data_body_bytes)
+        if not isinstance(body, dict) or "model" not in body:
+            raise HTTPException(422, "A fit needs a model, the data and a fit specification.")
+        m = build_model(body["model"], cfg)
+        if True:
+            body = dict(body, model=repro.model_to_doc(m))     # what is fitted is the validated, normalised model, never the raw request
+        try:
+            FJ.parse_job(body, cfg.max_fit_budget_s)
+            budget = FJ.clean_options(body.get("options"), cfg.max_fit_budget_s)["time_budget_s"]
+        except FJ.JobError as e:
+            raise HTTPException(422, str(e)) from None
+        try:
+            jid, _ = store.submit(body, None, m.name, m.hash, client_ip(request, cfg), kind="fit", budget_s=budget)
+        except Full as e:
+            return err(429, str(e))
+        return JSONResponse(status_code=202, content=dict(id=jid, status="queued", budget_s=budget, hash=m.hash))
+
+    def _fit(jid):
+        pub = _job(jid)
+        if pub.get("kind") != "fit":
+            raise HTTPException(404, "No such fit.")
+        return pub
+
+    @app.get("/api/fits/{jid}")
+    def fit_status(jid: str):
+        return _fit(jid)
+
+    @app.api_route("/api/fits/{jid}/files/{name}", methods=["GET", "HEAD"])
+    def fit_file(jid: str, name: str):
+        _fit(jid)
+        return analysis_file(jid, name)
+
+    @app.delete("/api/fits/{jid}")
+    def fit_delete(jid: str):
+        _fit(jid)
+        store.delete(jid)
+        return dict(deleted=True)
 
     # ------------------------------------------------------------------ analyses
     @app.post("/api/analyses")
