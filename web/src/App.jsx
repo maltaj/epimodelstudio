@@ -4,7 +4,7 @@ import Limits from "./components/Limits.jsx";
 import Evidence from "./components/Evidence.jsx";
 import Advisor from "./components/Advisor.jsx";
 import Projects from "./components/Projects.jsx";
-import { cleanLayout, diagramFileName, downloadBlob, downloadJson, fileNameFor, hasProject, loadProject, projectFile, readProjectFile, saveProject } from "./projects.js";
+import { cleanLayout, MAX_FILE_BYTES, diagramFileName, downloadBlob, downloadJson, fileNameFor, hasProject, loadProject, projectFile, readProjectFile, saveProject } from "./projects.js";
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import Canvas from "./components/Canvas.jsx";
 import { SelectionPanel, ParametersPanel, SetupPanel, ChecksPanel } from "./components/Inspector.jsx";
@@ -48,6 +48,7 @@ export default function App() {
   const [tab, setTab] = useState("model");
   const [helpTab, setHelpTab] = useState("source");
   const fileMenu = useRef(null);
+  const [fit, setFit] = useState(null);       // the fitting part of the project: data, mapping, settings, last fit record (the Data tab fills it)
   const [projectId, setProjectId] = useState(null);       // the saved project being edited (null: not saved yet)
   const [showProjects, setShowProjects] = useState(false);
   const [startLayout, setStartLayout] = useState(() => (loadDraft() ? loadDraftLayout() : null));     // label and marker positions of a project that was just opened
@@ -103,10 +104,11 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const replaceModel = (m, notice, layout = null, id = null) => {
+  const replaceModel = (m, notice, layout = null, id = null, fitPart = null) => {
     if (state.dirty && !window.confirm("Replace the model you are editing? Your unsaved changes will be lost (you can still undo right after).")) return false;
     setStartLayout(layout);
     setProjectId(id);
+    setFit(fitPart);
     dispatch({ type: "load", model: m, notice });
     setSelection(null);
     return true;
@@ -115,7 +117,7 @@ export default function App() {
   const saveCurrent = (name, id) => {
     const named = name && name !== model.name ? { ...model, name } : model;
     const layout = layoutRef.current ? layoutRef.current.get() : null;
-    const saved = saveProject({ id, name: named.name, doc: toDoc(named), layout });      // throws a readable message when the browser refuses
+    const saved = saveProject({ id, name: named.name, doc: toDoc(named), layout, fit });      // throws a readable message when the browser refuses
     if (named !== model) dispatch({ type: "setName", name: named.name });
     setProjectId(saved);
     dispatch({ type: "saved", notice: { kind: "info", text: `Saved \u201C${named.name}\u201D in this browser. Use File > Export project to keep a copy as a file.` } });
@@ -129,7 +131,7 @@ export default function App() {
     const p = loadProject(id);
     if (!p) return;
     try {
-      if (replaceModel(modelFromAny(p.doc), { kind: "info", text: `Opened \u201C${p.name}\u201D.` }, p.layout, id)) { setSource(null); setShowProjects(false); }
+      if (replaceModel(modelFromAny(p.doc), { kind: "info", text: `Opened \u201C${p.name}\u201D.` }, p.layout, id, p.fit)) { setSource(null); setShowProjects(false); }
     } catch (e) { dispatch({ type: "notify", notice: { kind: "error", text: e.message } }); }
   };
 
@@ -149,12 +151,12 @@ export default function App() {
   const importFile = async (file) => {
     if (!file) return;
     try {
-      if (file.size > 300000) throw new Error("That file is too large to be a model or project file.");
+      if (file.size > MAX_FILE_BYTES) throw new Error("That file is too large to be a model or project file.");
       const obj = JSON.parse(await file.text());
       const proj = readProjectFile(obj);                  // null when it is a plain model file
       const imported = modelFromAny(proj ? proj.doc : obj);
       setSource(null);
-      replaceModel(imported, { kind: "info", text: proj ? `Opened the project file ${file.name}. Use Save to keep it in this browser.` : `Imported ${file.name}.` }, proj ? proj.layout : null);
+      replaceModel(imported, { kind: "info", text: proj ? `Opened the project file ${file.name}. Use Save to keep it in this browser.` : `Imported ${file.name}.` }, proj ? proj.layout : null, null, proj ? proj.fit : null);
     } catch (e) {
       dispatch({ type: "notify", notice: { kind: "error", text: e instanceof SyntaxError ? "That file is not valid JSON." : e.message } });
     }
@@ -165,7 +167,7 @@ export default function App() {
   // Export project: the model plus where labels and markers were dragged, so it opens looking the same.
   const exportProject = () => {
     const layout = layoutRef.current ? layoutRef.current.get() : null;
-    downloadJson(projectFile({ name: model.name, doc: toDoc(model), layout }), fileNameFor(model.name));
+    downloadJson(projectFile({ name: model.name, doc: toDoc(model), layout, fit }), fileNameFor(model.name));
   };
   const exportDiagram = async (format) => {
     try {
@@ -174,7 +176,7 @@ export default function App() {
   };
   const exportSaved = (id) => {
     const p = loadProject(id);
-    if (p) downloadJson(projectFile({ name: p.name, doc: p.doc, layout: p.layout }), fileNameFor(p.name));
+    if (p) downloadJson(projectFile({ name: p.name, doc: p.doc, layout: p.layout, fit: p.fit }), fileNameFor(p.name));
   };
 
   const busy = run.phase === "submitting" || run.phase === "queued" || run.phase === "running";

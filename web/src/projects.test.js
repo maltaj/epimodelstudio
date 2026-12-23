@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { renameProject, diagramFileName, deleteProject, FILE_FORMAT, fileNameFor, hasProject, listProjects, loadProject, MAX_PROJECTS, projectFile, readProjectFile, saveProject } from "./projects.js";
+import { cleanFit, MAX_FIT_BYTES, renameProject, diagramFileName, deleteProject, FILE_FORMAT, fileNameFor, hasProject, listProjects, loadProject, MAX_PROJECTS, projectFile, readProjectFile, saveProject } from "./projects.js";
 import { emptyModel, toDoc } from "./model/ops.js";
 
 beforeEach(() => localStorage.clear());
@@ -85,5 +85,46 @@ describe("diagram file names", () => {
   it("builds a safe name with the chosen extension", () => {
     expect(diagramFileName("SIR with <b>demography</b>", "svg")).toBe("SIR_with_b_demography_b_diagram.svg");
     expect(diagramFileName("", "png")).toBe("model_diagram.png");
+  });
+});
+
+describe("the fitting part of a project", () => {
+  const fit = { data: { time: ["2020-03-02"], series: [] }, mapping: { time: "date" }, spec: { series: [] }, settings: { n_starts: 3 }, options: { profile: true }, record: { label: "ESTIMATED" } };
+  it("is saved, listed, loaded and kept when the project is renamed", () => {
+    const id = saveProject({ name: "F", doc: doc("F"), layout: null, fit });
+    expect(listProjects()[0].has_fit).toBe(true);
+    expect(loadProject(id).fit).toEqual(fit);
+    renameProject(id, "G");
+    expect(loadProject(id).fit).toEqual(fit);
+  });
+  it("is absent for a project without one, and saving again without it removes it", () => {
+    const id = saveProject({ name: "N", doc: doc(), layout: null });
+    expect(loadProject(id).fit).toBeNull(); expect(listProjects()[0].has_fit).toBe(false);
+    saveProject({ id, name: "N", doc: doc(), layout: null, fit });
+    saveProject({ id, name: "N", doc: doc(), layout: null });
+    expect(loadProject(id).fit).toBeNull();
+  });
+  it("keeps only the known parts, each a plain object", () => {
+    expect(cleanFit({ ...fit, extra: { a: 1 }, spec: [1, 2], options: "x" })).toEqual({ data: fit.data, mapping: fit.mapping, settings: fit.settings, record: fit.record });
+    expect(cleanFit({ extra: {} })).toBeNull(); expect(cleanFit(null)).toBeNull(); expect(cleanFit("x")).toBeNull();
+  });
+  it("refuses a fit that is too large instead of cutting it", () => {
+    const big = { data: { x: "a".repeat(MAX_FIT_BYTES + 10) } };
+    expect(() => saveProject({ name: "Big", doc: doc(), layout: null, fit: big })).toThrow(/too large/);
+    expect(listProjects()).toEqual([]);
+  });
+  it("travels in a project file and comes back from it", () => {
+    const f = projectFile({ name: "P", doc: doc("P"), layout: null, fit });
+    expect(f.fit).toEqual(fit);
+    expect(readProjectFile(JSON.parse(JSON.stringify(f))).fit).toEqual(fit);
+    expect(projectFile({ name: "P", doc: doc("P"), layout: null }).fit).toBeUndefined();
+    expect(readProjectFile(projectFile({ name: "P", doc: doc("P"), layout: null })).fit).toBeNull();
+  });
+  it("a damaged saved fit never blocks opening the model", () => {
+    const id = saveProject({ name: "D", doc: doc("D"), layout: null, fit });
+    const raw = JSON.parse(localStorage.getItem("epimodel.projects.v1"));
+    raw.items[id].fit = { data: { x: "a".repeat(MAX_FIT_BYTES + 10) } };
+    localStorage.setItem("epimodel.projects.v1", JSON.stringify(raw));
+    expect(loadProject(id).doc.model.name).toBe("D"); expect(loadProject(id).fit).toBeNull();
   });
 });
