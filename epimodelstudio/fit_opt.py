@@ -141,6 +141,9 @@ def clean_settings(settings, likelihood):
             if p and p["fit"]:
                 scale = "log" if key == "sigma" and p["min"] > 0 else "linear"
                 frees.append(Free(f"{c['name']}:{key}", "observation", p["min"], p["max"], p["start"], scale))
+    o = likelihood.spec.get("origin")
+    if o and o["fit"]:
+        frees.append(Free("origin", "observation", o["min"], o["max"], o["start"], "linear"))
     if not frees:
         raise FitError("Nothing is set to be fitted. Add parameters or initial values, or mark an observation parameter with \"fit\": true.")
     opts = dict(n_starts=settings.get("n_starts", 8), seed=settings.get("seed", 1),

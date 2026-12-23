@@ -126,7 +126,7 @@ export function progressText(p) {
 
 // ---- Showing a finished fit (step 9d): everything below reads the saved fit record only, so it works after a reload.
 const fmt = (x) => (Number.isFinite(x) ? (Math.abs(x) >= 1000 || (x !== 0 && Math.abs(x) < 0.001) ? x.toExponential(3) : String(+x.toPrecision(4))) : "n/a");
-export const quantityName = (key) => (String(key).startsWith("init:") ? `${String(key).slice(5)} at time zero` : String(key).includes(":") ? String(key).replace(":", " \u2013 ").replace("reporting_fraction", "reporting fraction") : key);
+export const quantityName = (key) => (key === "origin" ? "time before the first row" : String(key).startsWith("init:") ? `${String(key).slice(5)} at time zero` : String(key).includes(":") ? String(key).replace(":", " \u2013 ").replace("reporting_fraction", "reporting fraction") : key);
 
 /** The interval of one quantity in words. An open side is never written as a number. */
 export function intervalText(iv, level) {

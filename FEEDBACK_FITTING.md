@@ -56,7 +56,7 @@ One block for each problem.
 1. What did you try to do that the program could not do? ______
 2. Rank the three you would want most (1, 2, 3):
    - Rates that change with time (seasonal, interventions): ____
-   - A fitted start date: ____
+   - A control in the Data tab for the fitted start date (already possible in a job file): ____
    - Reporting delay: ____
    - Several regions fitted together: ____
    - A band that includes observation noise: ____

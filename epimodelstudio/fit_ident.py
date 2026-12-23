@@ -38,7 +38,7 @@ class _Stop(Exception):
 
 def _covers(f):
     """Quantities that change the expected curve."""
-    return f.kind in ("parameter", "initial") or f.key.endswith(":reporting_fraction")
+    return f.kind in ("parameter", "initial") or f.key.endswith(":reporting_fraction") or f.key == "origin"
 
 
 def _direction(frees, v, floor=0.2):
@@ -135,7 +135,7 @@ def identify(likelihood, frees, theta=None, n_points=None, seed=1, time_budget_s
         if pt is None:
             raise FitError("The model could not be simulated at the given values, or an expected value was zero, so sensitivities could not be computed there.")
         points.append(pt); gaps.append(gap); labels.append("estimate")
-    tries, valid_random = 0, 0
+    tries, valid_random, dropped = 0, 0, 0
     try:
         while valid_random < n_points and tries < 4 * n_points + 4:
             if cancel and cancel():
@@ -147,6 +147,9 @@ def identify(likelihood, frees, theta=None, n_points=None, seed=1, time_budget_s
             pt, gap = analyse(z, "random")
             if pt is None:
                 continue
+            if gap is not None and gap >= cfg["consistency_tol"]:
+                dropped += 1                                    # expected values too close to zero for stable derivatives; not used
+                continue
             valid_random += 1
             points.append(pt); gaps.append(gap); labels.append("random")
             if progress:
@@ -154,6 +157,9 @@ def identify(likelihood, frees, theta=None, n_points=None, seed=1, time_budget_s
         stopped = None
     except _Stop as e:
         stopped = e.why
+    if dropped:
+        notes.append(f"{dropped} random point(s) were left out because the derivatives from two step sizes disagreed by 1 % or more there "
+                     "(usually expected values very close to zero); they are not used in the result.")
     return IdentResult(likelihood, tested, points, labels, gaps, notes, stopped, tries, n_points, theta is not None, time.perf_counter() - t0)
 
 

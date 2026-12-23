@@ -36,7 +36,7 @@ SCALES = ("identity", "sqrt", "log1p")
 ANCHORS = ("start", "end")
 SERIES_KEYS = {"name", "noise", "reporting_fraction", "dispersion", "sigma", "scale", "interval", "anchor", "baseline", "population"}
 PARAM_FIELDS = {"value", "fit", "min", "max", "start"}
-DEFAULT_BOUNDS = {"reporting_fraction": (1e-6, 1.0), "dispersion": (0.0, 100.0), "sigma": (1e-8, 1e12)}
+DEFAULT_BOUNDS = {"reporting_fraction": (1e-6, 1.0), "dispersion": (0.0, 100.0), "sigma": (1e-8, 1e12), "origin": (0.0, 1e6)}
 TOL_INT = 1e-9
 
 
@@ -83,8 +83,8 @@ def _param(entry, key, default_start):
         raise SpecError(f"{key}: unknown field {extra[0]!r}. Allowed: {', '.join(sorted(PARAM_FIELDS))}.")
     fit = bool(entry.get("fit", False))
     lo, hi = float(entry.get("min", lo0)), float(entry.get("max", hi0))
-    if not (lo < hi) or not math.isfinite(lo) or not math.isfinite(hi) or lo < 0 or (lo == 0 and key != "dispersion"):
-        raise SpecError(f"{key}: the bounds must be finite with {'0 <= min' if key == 'dispersion' else '0 < min'} < max, got min {lo:g} and max {hi:g}.")
+    if not (lo < hi) or not math.isfinite(lo) or not math.isfinite(hi) or lo < 0 or (lo == 0 and key not in ("dispersion", "origin")):
+        raise SpecError(f"{key}: the bounds must be finite with {'0 <= min' if key in ('dispersion', 'origin') else '0 < min'} < max, got min {lo:g} and max {hi:g}.")
     if key == "reporting_fraction" and hi > 1:
         raise SpecError(f"reporting_fraction: the upper bound cannot exceed 1, got {hi:g}.")
     val = entry.get("value", entry.get("start", default_start))
@@ -100,8 +100,8 @@ def _param(entry, key, default_start):
 
 def clean_spec(spec, dataset):
     """Validate a fit specification against a dataset and return the cleaned, complete form (every default written out)."""
-    if not isinstance(spec, dict) or set(spec) - {"series"}:
-        raise SpecError("The specification must be an object with a 'series' list.")
+    if not isinstance(spec, dict) or set(spec) - {"series", "origin"}:
+        raise SpecError("The specification must be an object with a 'series' list (and, optionally, an 'origin').")
     entries = spec.get("series")
     if not isinstance(entries, list) or not entries:
         raise SpecError("List at least one series in 'series'.")
@@ -171,7 +171,13 @@ def clean_spec(spec, dataset):
         elif "baseline" in e:
             raise SpecError(f"Series {nm!r}: 'baseline' only goes with a cumulative series.")
         out.append(c)
-    return dict(series=out)
+    cleaned = dict(series=out)
+    if "origin" in spec:
+        o = spec["origin"]
+        if isinstance(o, dict) and o.get("fit") and "max" not in o:
+            raise SpecError("origin: a fitted origin needs 'max', the longest time the epidemic may have run before the first row (in the model's time unit).")
+        cleaned["origin"] = _param(o, "origin", 0.0)
+    return cleaned
 
 
 def spec_sha256(cleaned):
@@ -185,13 +191,16 @@ class Likelihood:
     """The log-likelihood of a dataset under a model and a fit specification. Build once, then call with parameter values:
     `ll = Likelihood(model, dataset, spec); ll({"beta": 0.4, "cases:reporting_fraction": 0.3})`.
     Keys of the argument are model parameter names and observation parameters named '<series>:reporting_fraction', '<series>:dispersion'
-    and '<series>:sigma', and 'init:<compartment>' for an initial value; anything not given keeps the model's value or the specification's value.
+    and '<series>:sigma', 'origin' (the time from model time zero to the first data row, when the specification has an origin), and
+    'init:<compartment>' for an initial value; anything not given keeps the model's value or the specification's value.
     Returns -inf when the model cannot be simulated at those values."""
 
     def __init__(self, model, dataset, spec):
         self.model, self.data = model, dataset
         self.notes = list(dataset.validate_for_model(model))
         self.spec = clean_spec(spec, dataset)
+        if "origin" in self.spec and "origin" in model.parameters:
+            raise SpecError("The model has a parameter called 'origin', which is also the name of the time origin of the fit. Rename the parameter.")
         self.spec_sha256 = spec_sha256(self.spec)
         t, tn = dataset.elapsed(model)
         self.t, self.notes = np.asarray(t, dtype=float), self.notes + list(tn)
@@ -207,14 +216,37 @@ class Likelihood:
                 self._groups.append(s["group_key"])
         self._fl = [sp.lambdify(xs + ps, sum([e for f, e in inf if g is None or f.dst in g] or [0]), "numpy")
                     for g in (None if k == "all" else k for k in self._groups)]
-        needed = [np.array([0.0])] + [s["times"] for s in self._series if s["times"] is not None]
-        self.grid = np.unique(np.concatenate(needed))
-        for s in self._series:
-            if s["times"] is not None:
-                s["idx"] = np.searchsorted(self.grid, s["times"])
+        self.grid, _ = self._layout(self._origin(None))
         self.n_observations = int(sum(s["active"].sum() for s in self._series))
 
     # ---- set-up
+    def _origin_floor(self):
+        """The smallest origin the fit allows (the fixed value when it is not fitted); rows are left out by this, so the data used do not
+        change while the origin moves."""
+        o = self.spec.get("origin")
+        return 0.0 if o is None else (o["min"] if o["fit"] else o["value"])
+
+    def _origin(self, theta):
+        """Time, in the model's unit, from model time zero to the first data row (0 unless the specification sets an origin)."""
+        o = self.spec.get("origin")
+        if o is None:
+            return 0.0
+        return float((theta or {}).get("origin", o["value"]))
+
+    def _layout(self, origin):
+        """The simulation grid for an origin and, for each series, the grid indices of its model times. A row's model time is its time since the
+        first row plus the origin; a period that would begin before model time zero is cut at zero."""
+        pieces = [np.array([0.0])]
+        for s in self._series:
+            if s["times"] is not None:
+                s["mt"] = np.concatenate([np.maximum(s["lo"] + origin, 0.0), s["hi"] + origin]) if s["q"] == "new_infections" else s["times"] + origin
+                pieces.append(s["mt"])
+        grid = np.unique(np.round(np.concatenate(pieces), 12))
+        for s in self._series:
+            if s["times"] is not None:
+                s["idx"] = np.searchsorted(grid, np.round(s["mt"], 12))
+        return grid, None
+
     def _prepare(self, c):
         m, ds = self.model, self.data
         ser = next(s for s in ds.series if s["name"] == c["name"])
@@ -230,12 +262,12 @@ class Likelihood:
             period = self._period(c)
             lo = self.t - period if c["anchor"] == "end" else self.t.copy()
             hi = self.t.copy() if c["anchor"] == "end" else self.t + period
-            early = lo < -1e-12
+            early = lo + self._origin_floor() < -1e-12
             if (early & active).any():
                 self.notes.append(f"{c['name']}: {int((early & active).sum())} row(s) whose reporting period starts before model time zero are left out.")
             s["active"] = active & ~early
-            s["lo"], s["hi"] = np.maximum(lo, 0.0), hi
-            s["times"] = np.concatenate([s["lo"], s["hi"]])
+            s["lo"], s["hi"] = lo, hi
+            s["times"] = np.concatenate([lo, hi])
             s["period"] = period
         elif q == "cumulative_new_infections":
             s["group_key"] = self._group(c, q)
@@ -307,6 +339,14 @@ class Likelihood:
                 what = f"the number in compartment {q}" if len(parts) == 1 else f"the sum of the compartments {', '.join(parts[:-1])} and {parts[-1]}"
                 out.append(dict(name=c["name"], text=f"{c['name']}: row {first} = {what} on that date (a snapshot, not a count over a period).",
                                 anchor=None, period=None, time_unit=tu))
+        o = self.spec.get("origin")
+        if o:
+            if o["fit"]:
+                out.append(dict(name="(origin)", text=f"The epidemic may have started up to {o['max']:g} {tu} before the first row ({first}); how long before is fitted "
+                                "(model time zero is that moment, and the model's starting values hold then).", anchor=None, period=None, time_unit=tu))
+            elif o["value"]:
+                out.append(dict(name="(origin)", text=f"Model time zero is {o['value']:g} {tu} before the first row ({first}); the model's starting values hold then.",
+                                anchor=None, period=None, time_unit=tu))
         r = getattr(self.data, "reading", None)
         if r:
             bits = [f"{f['column']} = {f['value']}" for f in r.get("filters", [])]
@@ -325,9 +365,10 @@ class Likelihood:
     def simulate(self, theta=None, grid=None):
         """States and running new-infection counts on the time grid (the data grid unless `grid` is given). Returns (states, counts) with shapes
         (n_comp, n_t) and (n_groups, n_t), or None when the integration fails."""
-        grid = self.grid if grid is None else grid
-        m = self.model
         theta = theta or {}
+        if grid is None:
+            grid, _ = self._layout(self._origin(theta))
+        m = self.model
         known = list(m.parameters) + self.obs_keys() + self.init_keys()
         unknown = [k for k in theta if k not in known]
         if unknown:
@@ -352,7 +393,7 @@ class Likelihood:
         return [f"init:{c}" for c in self.model.compartments]
 
     def obs_keys(self):
-        keys = []
+        keys = ["origin"] if "origin" in self.spec else []
         for c in self.spec["series"]:
             keys += [f"{c['name']}:{k}" for k in ("reporting_fraction", "dispersion", "sigma") if k in c]
         return keys
@@ -393,11 +434,13 @@ class Likelihood:
         theta = theta or {}
         t0, t1 = float(self.t[0]), float(self.t[-1])
         times = np.linspace(t0, t1 + extend * (t1 - t0), int(n))
-        need = [np.array([0.0]), times]
+        o = self._origin(theta)
+        need = [np.array([0.0]), times + o]
         for s in self._series:
             if s["q"] == "new_infections":
                 per = s["period"]
-                need += [times - per if s["spec"]["anchor"] == "end" else times, times if s["spec"]["anchor"] == "end" else times + per]
+                need += [np.maximum((times - per if s["spec"]["anchor"] == "end" else times) + o, 0.0),
+                         (times if s["spec"]["anchor"] == "end" else times + per) + o]
         grid = np.unique(np.round(np.concatenate(need), 12))
         grid = grid[grid >= 0]
         sim = self.simulate(theta, grid)
@@ -412,13 +455,13 @@ class Likelihood:
             if s["q"] == "new_infections":
                 gi = self._groups.index(s["group_key"])
                 lo, hi = (times - s["period"], times) if c["anchor"] == "end" else (times, times + s["period"])
-                lo = np.maximum(lo, 0.0)
-                out[c["name"]] = rho * np.maximum(counts[gi][at(hi)] - counts[gi][at(lo)], 0.0)
+                lo = np.maximum(lo + o, 0.0)
+                out[c["name"]] = rho * np.maximum(counts[gi][at(hi + o)] - counts[gi][at(lo)], 0.0)
             elif s["q"] == "cumulative_new_infections":
                 gi = self._groups.index(s["group_key"])
-                out[c["name"]] = c.get("baseline", 0.0) + rho * np.maximum(counts[gi][at(times)], 0.0)
+                out[c["name"]] = c.get("baseline", 0.0) + rho * np.maximum(counts[gi][at(times + o)], 0.0)
             else:
-                out[c["name"]] = rho * np.maximum(self._stock(states, s["q"])[at(times)], 0.0)
+                out[c["name"]] = rho * np.maximum(self._stock(states, s["q"])[at(times + o)], 0.0)
         return dict(times=times, series=out)
 
     def terms(self, theta=None):
