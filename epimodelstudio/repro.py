@@ -172,6 +172,19 @@ def run_record(m, r):
                "numerical method; the report would then label that result CHECKED NUMERICALLY instead of DERIVED."])
 
 
+def fit_entry(model, fit):
+    """The part of the run record that points at the fit: its label, hashes and the hash of the model before the fitted values were put in."""
+    return dict(label=fit["label"], fit_record_sha256=fit["fit_record_sha256"], model_before_fit_hash_sha256=model_hash(model),
+                files=dict(fit_record="fit_record.json", model_before_fit="model_before_fit.json"))
+
+
+def write_fit_files(model, fit, outdir):
+    """`fit_record.json` (data embedded, so no separate data file) and `model_before_fit.json` (the model the fit was made on;
+    model.json holds the model with the fitted values put in)."""
+    save_model(model, os.path.join(outdir, "model_before_fit.json"))
+    json.dump(fit, open(os.path.join(outdir, "fit_record.json"), "w", encoding="utf-8"), indent=1, default=str)
+
+
 def write_record(m, r, outdir, rec=None):
     save_model(m, os.path.join(outdir, "model.json"))
     rec = rec or run_record(m, r)
@@ -222,5 +235,27 @@ def reproduce(path):
     if lim_now: diffs.append("a symbolic step reached its time limit in this run: " + ", ".join(lim_now))
     if rec["engine"]["version"] != ST.ENGINE_VERSION:
         diffs.append(f"engine version differs: recorded {rec['engine']['version']}, now {ST.ENGINE_VERSION}")
-    return dict(status="REPRODUCED" if same and same_model else "DIFFERS", same_model=same_model, same_digest=same,
-                differences=diffs, digest=digest, key=key)
+    fit_status = None
+    if os.path.isfile(os.path.join(d, "fit_record.json")):
+        fit_status, fit_rows = _verify_fit(d, rec)
+        for row in fit_rows:
+            if row["status"] != "pass": diffs.append(f"fit: {row['name']} ({row.get('detail', '')})")
+    ok = same and same_model and fit_status in (None, "REPRODUCED")
+    return dict(status="REPRODUCED" if ok else "DIFFERS", same_model=same_model, same_digest=same,
+                fit_status=fit_status, differences=diffs, digest=digest, key=key)
+
+
+def _verify_fit(d, rec):
+    """Check the stored fit record against the stored model before the fit. Returns (REPRODUCED or DIFFERS, rows)."""
+    from . import fit_record as FRC
+    fit = json.load(open(os.path.join(d, "fit_record.json"), encoding="utf-8"))
+    row = lambda name, ok, detail="": dict(key="bundle", name=name, status="pass" if ok else "FAIL", detail=detail)
+    try:
+        mb = load_model(os.path.join(d, "model_before_fit.json"))
+    except Exception as e:
+        return "DIFFERS", [row("The model before the fit is present and readable", False, str(e))]
+    pointer = rec.get("fit") or {}
+    rows = [row("The run record points at this fit record", pointer.get("fit_record_sha256") == fit.get("fit_record_sha256"))]
+    v = FRC.verify(fit, mb)
+    rows += v["rows"]
+    return ("REPRODUCED" if all(x["status"] == "pass" for x in rows) else "DIFFERS"), rows

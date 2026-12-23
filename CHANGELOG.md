@@ -2,6 +2,8 @@
 
 ## Unreleased (branch fitting-v2)
 
+- Bundle and reproduce with a fit: a report made with a fit record now also writes `fit_record.json` (data embedded) and `model_before_fit.json` (model.json is the model with the fitted values put in); both are in the reproducibility bundle with checksums and README lines. `run_record.json` and `results.json` gain a `fit` entry. `python -m epimodelstudio reproduce` additionally rebuilds the likelihood from the embedded data and checks the recorded estimates give the recorded log-likelihood (it does not repeat the fit), and answers DIFFERS if the fit record, its pointer or the model before the fit does not match. Without a fit nothing changes. 8 tests.
+
 - Report: `report.run(model, outdir, fit=record)` analyses the model at the fitted values and adds the section "Fitting to data" (how the data were read, figure of data, expected curve and band, estimates with intervals, band and R0 range, identifiability, every check, what the numbers do not say, hashes), a short statement in the Overview, the source "fitted (ESTIMATED)" in the parameter table, and a note that the three labels hold at the fitted values. Without a record the report is unchanged. 9 tests. Not yet in the LaTeX/PDF export or the bundle.
 
 - Fit record (`fit_record.py`): one plain-data record per fit (data embedded, specification, settings, estimates and intervals, bands, identifiability, every cross-check row, limitations) with the four hashes and one record hash; fitted values are labelled ESTIMATED, or NOT DECIDED with the reason when a cross-check failed or the fit was stopped; `verify` rebuilds the likelihood from the record and the model and says REPRODUCED or DIFFERS (optionally refitting). 18 tests.

@@ -27,6 +27,7 @@ def main(argv):
             r = run(m, out); print(f"report written to {out}/ (PDF {'ok' if r['pdf_ok'] else 'not built'})"); return 0
         if cmd == "reproduce" and args:
             res = reproduce(args[0]); print(res["status"])
+            if res.get("fit_status"): print("fit record:", res["fit_status"])
             for d in res["differences"]: print(" -", d)
             return 0 if res["status"] == "REPRODUCED" else 1
     except ModelError as e:

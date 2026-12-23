@@ -6,6 +6,8 @@ BUNDLE_NAME = "reproducibility_bundle.zip"
 # order matters only for the README; files that were not produced (for example the PDF without LaTeX) are left out
 CONTENT = [
     ("model.json", "the model, exactly as analysed"),
+    ("model_before_fit.json", "the model the fit was made on (model.json is this model with the fitted values put in)"),
+    ("fit_record.json", "the fit: data as read, specification, settings, estimates, intervals, checks and hashes"),
     ("run_record.json", "tool version, software versions, every numerical setting, model hash and results digest"),
     ("results.json", "the results as data"),
     ("how_to_cite.txt", "citation, BibTeX and a methods paragraph"),
@@ -34,6 +36,8 @@ To repeat the analysis
        python -m epimodelstudio reproduce <the folder>
 3. The command recomputes the results and prints REPRODUCED when they match the results digest above, or DIFFERS with the reasons
    (for example a different tool version or different software versions; these are listed in run_record.json).
+   If the bundle holds fit_record.json, the command also rebuilds the likelihood from the embedded data and checks that the recorded
+   estimates give the recorded log-likelihood (it does not repeat the fit).
 
 To check the files
 ------------------

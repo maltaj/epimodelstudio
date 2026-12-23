@@ -466,7 +466,11 @@ def run(m, outdir="out", fit=None):
     if fit is not None:
         r["fit"] = fit
     r["record"] = RP.run_record(m, r)
+    if fit is not None:
+        r["record"]["fit"] = RP.fit_entry(m_fitted, fit)
     RP.write_record(m, r, outdir, r["record"])
+    if fit is not None:
+        RP.write_fit_files(m_fitted, fit, outdir)
     open(os.path.join(outdir, "how_to_cite.txt"), "w", encoding="utf-8").write(CITE.how_to_cite_text(m, r["record"]))
     figs = simulate_figs(m, r, outdir)
     if fit is not None:
@@ -496,6 +500,10 @@ def run(m, outdir="out", fit=None):
     import json
     from .results import results_dict
     with open(os.path.join(outdir, "results.json"), "w", encoding="utf-8") as fh:
-        json.dump(results_dict(m, r, r["pdf_ok"]), fh, ensure_ascii=False, indent=1)
+        res = results_dict(m, r, r["pdf_ok"])
+        if fit is not None:
+            res["fit"] = dict(label=fit["label"], label_reasons=fit.get("label_reasons", []), estimate=fit["estimate"], intervals=fit.get("intervals"),
+                              loglik=fit["loglik"], hashes=fit["hashes"], fit_record_sha256=fit["fit_record_sha256"], file="fit_record.json")
+        json.dump(res, fh, ensure_ascii=False, indent=1, default=str)
     BUNDLE.write_bundle(outdir, r["record"])
     return r
