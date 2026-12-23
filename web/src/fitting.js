@@ -115,3 +115,67 @@ export function progressText(p) {
   const pct = num(p.fraction) ? ` (${Math.min(99, Math.round(p.fraction * 100))}%)` : "";
   return `${p.stage_label || p.stage || "Working"}${pct}${p.message ? ": " + p.message : ""}`;
 }
+
+// ---- Showing a finished fit (step 9d): everything below reads the saved fit record only, so it works after a reload.
+const fmt = (x) => (Number.isFinite(x) ? (Math.abs(x) >= 1000 || (x !== 0 && Math.abs(x) < 0.001) ? x.toExponential(3) : String(+x.toPrecision(4))) : "n/a");
+export const quantityName = (key) => (String(key).startsWith("init:") ? `${String(key).slice(5)} at time zero` : String(key).includes(":") ? String(key).replace(":", " \u2013 ").replace("reporting_fraction", "reporting fraction") : key);
+
+/** The interval of one quantity in words. An open side is never written as a number. */
+export function intervalText(iv, level) {
+  if (!iv) return "no interval was computed";
+  const pct = `${Math.round((level || 0.95) * 100)} %`;
+  const lo = iv.lower_open ? null : iv.lower, hi = iv.upper_open ? null : iv.upper;
+  if (lo === null && hi === null) return `${pct} interval: not determined by these data on either side`;
+  if (lo === null) return `${pct} interval: up to ${fmt(hi)}; the lower side is not determined by these data`;
+  if (hi === null) return `${pct} interval: from ${fmt(lo)}; the upper side is not determined by these data`;
+  return `${pct} interval ${fmt(lo)} to ${fmt(hi)}`;
+}
+
+/** One row per fitted quantity: name, estimate, interval words, whether a side is open or the quantity sits at a bound. */
+export function estimateRows(record) {
+  if (!record || !record.estimate) return [];
+  const atBound = new Set(((record.fit && record.fit.at_bound) || []).map((b) => (typeof b === "string" ? b : b.key)));
+  return Object.entries(record.estimate).map(([key, est]) => {
+    const iv = (record.intervals || {})[key];
+    return { key, name: quantityName(key), estimate: fmt(est), interval: intervalText(iv, record.level), open: !!iv && (iv.lower_open || iv.upper_open), atBound: atBound.has(key) };
+  });
+}
+
+/** The range of R0 over the sampled sets, or null. It is a range over sets inside the likelihood region, not a profile interval. */
+export function r0Text(record) {
+  const r = record && record.region && record.region.r0;
+  if (!r || !r.available) return null;
+  return `R0 at the estimate ${fmt(r.estimate)}; over ${r.n_sets} parameter sets inside the ${Math.round((r.level || 0.95) * 100)} % region it ranges from ${fmt(r.lower)} to ${fmt(r.upper)}.`;
+}
+
+/** The identifiability result: verdict, what it does and does not say, the combinations that cannot be separated and the weakest direction. */
+export function identSummary(record) {
+  const i = record && record.identifiability;
+  if (!i) return null;
+  const combos = (d) => (d || []).map((x) => `${quantityName(x.key)} (${x.loading > 0 ? "+" : "\u2212"}${Math.abs(x.loading).toFixed(2)})`).join(", ");
+  const est = i.estimate || {};
+  return {
+    label: i.label, verdict: i.verdict, statement: i.statement, stopped: i.status && i.status !== "complete" ? i.status : null,
+    confounded: (est.confounded_directions || []).map((d) => combos(Array.isArray(d) ? d : d.direction)),
+    weakest: est.weakest_direction ? { ratio: est.weakest_direction.ratio, combo: combos(est.weakest_direction.direction) } : null,
+    notes: i.notes || [],
+  };
+}
+
+/** What did not finish in a fit record: a stopped fit, interval, region or identifiability stage, in words. */
+export function stoppedStages(record) {
+  if (!record) return [];
+  const out = [];
+  for (const [k, label] of [["fit", "the optimiser"], ["profile", "the interval calculation"], ["region", "the sampling of the likelihood region"], ["identifiability", "the identifiability test"]]) {
+    const st = record[k] && record[k].status;
+    if (st && st !== "complete") out.push(`${label} (${st})`);
+  }
+  return out;
+}
+
+/** The checks of a record split into those that passed and those that did not. */
+export function checkSummary(record) {
+  const checks = (record && record.checks) || [];
+  const failed = checks.filter((c) => String(c.status).toLowerCase() !== "pass");
+  return { total: checks.length, passed: checks.length - failed.length, failed };
+}

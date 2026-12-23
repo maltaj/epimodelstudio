@@ -5,7 +5,8 @@ import Evidence from "./components/Evidence.jsx";
 import Advisor from "./components/Advisor.jsx";
 import Projects from "./components/Projects.jsx";
 import DataTab from "./components/DataTab.jsx";
-import { buildJob, buildSettings, JOB_SCHEMA, ticksOf } from "./fitting.js";
+import FitResults from "./components/FitResults.jsx";
+import { buildJob, buildSettings, isStale, JOB_SCHEMA, ticksOf } from "./fitting.js";
 import { cleanLayout, MAX_FILE_BYTES, diagramFileName, downloadBlob, downloadJson, fileNameFor, hasProject, loadProject, projectFile, readProjectFile, saveProject } from "./projects.js";
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import Canvas from "./components/Canvas.jsx";
@@ -257,6 +258,7 @@ export default function App() {
         <section className="left">
           <Canvas model={model} selection={selection} onSelect={setSelection} dispatch={dispatch} fitKey={state.loads} layoutRef={layoutRef} startLayout={startLayout} />
           <Results run={run} onCancel={cancel} tab={resultTab} setTab={setResultTab} onTerm={openTerm} />
+          {fit && fit.record && <FitResults record={fit.record} stale={isStale(fit.record, validation.summary && validation.summary.hash)} run={fitRun.run} onTerm={openTerm} />}
         </section>
         <aside>
           <div className="tabs" role="tablist">

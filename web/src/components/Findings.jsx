@@ -42,6 +42,7 @@ const FILE_NAMES = {
   "report.html": "Report (all views)", "report.pdf": "Report (PDF)", "report.md": "Report (Markdown)", "report.tex": "LaTeX source",
   "latex_bundle.zip": "LaTeX bundle", "model.json": "Model file", "run_record.json": "Reproducibility record", "results.json": "Results (data)",
   "how_to_cite.txt": "How to cite (text, BibTeX, methods)",
+  "fit_record.json": "Fit record (the data are inside)", "model_before_fit.json": "Model before the fit",
 };
 
 const BUNDLE = "reproducibility_bundle.zip";
@@ -68,7 +69,7 @@ function CiteBox({ cite }) {
   );
 }
 
-export function Files({ id, files, cite }) {
+export function Files({ id, files, cite, urlOf = api.fileUrl }) {
   const docs = files.filter((f) => FILE_NAMES[f] && f !== BUNDLE);
   const pics = files.filter((f) => f.endsWith(".png"));
   return (
@@ -77,12 +78,12 @@ export function Files({ id, files, cite }) {
         <section className="bundlebox">
           <h4>Reproducibility bundle</h4>
           <p>One download with the model, the settings, the results, the report and a checksum list. A colleague or reviewer can repeat the analysis from it.</p>
-          <a className="btn" href={api.fileUrl(id, BUNDLE)} download={BUNDLE}>Download the bundle</a>
+          <a className="btn" href={urlOf(id, BUNDLE)} download={BUNDLE}>Download the bundle</a>
         </section>
       )}
       {cite && <CiteBox cite={cite} />}
-      <ul>{docs.map((f) => <li key={f}><a href={api.fileUrl(id, f)} target="_blank" rel="noreferrer" download={f === "report.html" ? undefined : f}>{FILE_NAMES[f]}</a> <span className="hint">{f}</span></li>)}</ul>
-      <div className="pics">{pics.map((f) => <a key={f} href={api.fileUrl(id, f)} target="_blank" rel="noreferrer"><img alt={f.replace(".png", "")} src={api.fileUrl(id, f)} /></a>)}</div>
+      <ul>{docs.map((f) => <li key={f}><a href={urlOf(id, f)} target="_blank" rel="noreferrer" download={f === "report.html" ? undefined : f}>{FILE_NAMES[f]}</a> <span className="hint">{f}</span></li>)}</ul>
+      <div className="pics">{pics.map((f) => <a key={f} href={urlOf(id, f)} target="_blank" rel="noreferrer"><img alt={f.replace(".png", "")} src={urlOf(id, f)} /></a>)}</div>
     </div>
   );
 }

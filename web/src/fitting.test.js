@@ -106,3 +106,46 @@ describe("small things", () => {
     expect(progressText({ stage: "fit", fraction: 1 })).toBe("fit (99%)");
   });
 });
+
+import { checkSummary, estimateRows, identSummary, intervalText, quantityName, r0Text, stoppedStages } from "./fitting.js";
+describe("showing a fit", () => {
+  const iv = { lower: 0.39, upper: 0.41, lower_open: false, upper_open: false };
+  it("writes an interval, and never writes a number for an open side", () => {
+    expect(intervalText(iv, 0.95)).toBe("95 % interval 0.39 to 0.41");
+    expect(intervalText({ lower: 1, upper: 5, lower_open: false, upper_open: true }, 0.95)).toMatch(/from 1; the upper side is not determined/);
+    expect(intervalText({ lower: 1, upper: 5, lower_open: true, upper_open: false }, 0.95)).toMatch(/up to 5; the lower side is not determined/);
+    expect(intervalText({ lower: 1, upper: 5, lower_open: true, upper_open: true }, 0.95)).toMatch(/not determined by these data on either side/);
+    expect(intervalText({ lower: 1, upper: 5, lower_open: true, upper_open: true }, 0.95)).not.toMatch(/\d\.\d|\b5\b/);
+    expect(intervalText(undefined, 0.95)).toBe("no interval was computed");
+  });
+  it("names quantities in words", () => {
+    expect(quantityName("init:I")).toBe("I at time zero"); expect(quantityName("beta")).toBe("beta");
+    expect(quantityName("cases:reporting_fraction")).toMatch(/cases . reporting fraction/);
+  });
+  it("makes one row per fitted quantity with its interval and flags", () => {
+    const rec = { estimate: { beta: 0.3997, "init:I": 10.37 }, level: 0.95, intervals: { beta: iv, "init:I": { lower: 7, upper: 14, lower_open: false, upper_open: true } }, fit: { at_bound: ["init:I"] } };
+    const rows = estimateRows(rec);
+    expect(rows.map((r) => r.name)).toEqual(["beta", "I at time zero"]);
+    expect(rows[0]).toMatchObject({ estimate: "0.3997", open: false, atBound: false });
+    expect(rows[1]).toMatchObject({ open: true, atBound: true });
+    expect(estimateRows(null)).toEqual([]);
+  });
+  it("states the R0 range as a range over sets, or nothing", () => {
+    expect(r0Text({ region: { r0: { available: true, estimate: 2, lower: 1.9, upper: 2.1, n_sets: 11, level: 0.95 } } })).toMatch(/over 11 parameter sets inside the 95 % region it ranges from 1.9 to 2.1/);
+    expect(r0Text({ region: { r0: { available: false } } })).toBeNull(); expect(r0Text({})).toBeNull();
+  });
+  it("summarises identifiability with the confounded combinations and the weakest direction", () => {
+    const rec = { identifiability: { label: "CHECKED NUMERICALLY", verdict: "CONFOUNDED", statement: "Local check", status: "complete", estimate: { confounded_directions: [[{ key: "beta", loading: 0.7 }, { key: "init:I", loading: -0.7 }]], weakest_direction: { ratio: 0.06, direction: [{ key: "init:I", loading: -0.99 }] } } } };
+    const s = identSummary(rec);
+    expect(s.confounded[0]).toBe("beta (+0.70), I at time zero (\u22120.70)");
+    expect(s.weakest.combo).toBe("I at time zero (\u22120.99)"); expect(s.stopped).toBeNull();
+    expect(identSummary({})).toBeNull();
+    expect(identSummary({ identifiability: { ...rec.identifiability, status: "stopped: cancelled" } }).stopped).toBe("stopped: cancelled");
+  });
+  it("lists stages that did not finish, and failed checks", () => {
+    expect(stoppedStages({ fit: { status: "complete" }, profile: { status: "stopped: time budget" }, region: { status: "complete" } })).toEqual(["the interval calculation (stopped: time budget)"]);
+    expect(stoppedStages(null)).toEqual([]);
+    const c = checkSummary({ checks: [{ status: "pass" }, { status: "FAIL", name: "x" }] });
+    expect(c).toMatchObject({ total: 2, passed: 1 }); expect(c.failed[0].name).toBe("x");
+  });
+});

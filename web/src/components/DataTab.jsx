@@ -220,7 +220,7 @@ export default function DataTab({ model, fit, setFit, preview, previewState, val
           <label className="check"><input type="checkbox" checked={options.region} disabled={running} onChange={(e) => setOptions({ region: e.target.checked })} /> A band around the fitted curve, and the range of R0</label>
           <label className="check"><input type="checkbox" checked={options.identifiability} disabled={running} onChange={(e) => setOptions({ identifiability: e.target.checked })} /> Check whether the data can separate the fitted quantities</label>
           {preview && (
-            <label>Time allowed, in minutes (the fit stops there; a stopped fit is NOT DECIDED)
+            <label>Time allowed, in minutes (the work stops there; if the search for the best values is itself stopped the fit is NOT DECIDED, and a stopped interval calculation leaves the estimate without intervals)
               <NumberInput label="Time allowed in minutes" min={preview.budget.min_s / 60} value={Math.round(options.time_budget_s / 60)} onCommit={(m) => setOptions({ time_budget_s: Math.min(preview.budget.max_s, Math.max(preview.budget.min_s, Math.round(m * 60))) })} />
               <span className="hint"> {budgetText(options.time_budget_s)}; this server allows up to {budgetText(preview.budget.max_s)}.</span></label>
           )}
