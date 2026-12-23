@@ -244,6 +244,50 @@ def fit(likelihood, settings, progress=None, cancel=None):
     return FitResult(likelihood, frees, opts, starts, stopped, time.perf_counter() - t0)
 
 
+CONVERGED_DECREMENT = 0.05          # log-likelihood units; the profile threshold for a 95 % interval is 1.92
+FULL_HESSIAN_MAX = 8                # more free quantities than this: the curvature uses its diagonal only
+
+
+def _convergence(f, u):
+    """Is the optimum converged? f is minus the log-likelihood on the search scale, u the optimum.
+    A fixed finite-difference step with an absolute threshold fails falsely when the data are so informative that the
+    likelihood is sharper than the step (found on the Althaus Ebola fits: the 'gradient' fell by 100 for each tenfold smaller step).
+    So each coordinate gets a step of a tenth of its own standard deviation (from the curvature), and convergence is judged by
+    the Newton decrement g' H^-1 g / 2: the log-likelihood the remaining gradient could still gain. Directions with no usable
+    curvature (flat or at a bound) fall back to the old rule, an absolute gradient component below 0.1.
+    Returns (largest gradient component at the adaptive step, Newton decrement, a note)."""
+    n, f0 = len(u), f(u)
+    E = np.eye(n)
+    h = np.empty(n)
+    for i in range(n):
+        d = (f(u + 1e-3 * E[i]) - 2 * f0 + f(u - 1e-3 * E[i])) / 1e-6
+        h[i] = 1e-3 if not (d > 1e-6) else float(np.clip(0.1 / math.sqrt(d), 1e-6, 1e-3))
+    g = np.array([(f(u + h[i] * E[i]) - f(u - h[i] * E[i])) / (2 * h[i]) for i in range(n)])
+    H = np.zeros((n, n))
+    for i in range(n):
+        H[i, i] = (f(u + h[i] * E[i]) - 2 * f0 + f(u - h[i] * E[i])) / h[i] ** 2
+    if n <= FULL_HESSIAN_MAX:
+        for i in range(n):
+            for j in range(i):
+                a, b = h[i] * E[i], h[j] * E[j]
+                H[i, j] = H[j, i] = (f(u + a + b) - f(u + a - b) - f(u - a + b) + f(u - a - b)) / (4 * h[i] * h[j])
+    gmax = float(np.max(np.abs(g)))
+    w, V = np.linalg.eigh(H)
+    top = float(np.max(np.abs(w))) if n else 0.0
+    if n and w.min() < -1e-6 * max(top, 1.0) and top > 0:
+        return gmax, float("inf"), "the curvature is negative in some direction (not a maximum)"
+    usable = w > 1e-8 * max(top, 1.0)
+    gc = V.T @ g
+    decrement = 0.5 * float(np.sum(gc[usable] ** 2 / w[usable])) if usable.any() else 0.0
+    flat = ~usable
+    if flat.any():
+        worst = float(np.max(np.abs(gc[flat])))
+        if worst >= 0.1:
+            return gmax, float("inf"), f"a flat direction still has a gradient of {worst:.1e}"
+        return gmax, decrement, f"{int(flat.sum())} flat direction(s) with a gradient under 0.1"
+    return gmax, decrement, "curvature " + ("full" if n <= FULL_HESSIAN_MAX else "diagonal only")
+
+
 class FitResult:
     """The outcome of a fit: the best point, every start, the checks, and what is needed to repeat it."""
 
@@ -257,6 +301,7 @@ class FitResult:
         self.n_free = len(frees)
         self.settings_sha256 = settings_sha256(frees, opts)
         self.at_bound, self.gradient_max, self.n_at_best, self.checks = [], None, 0, []
+        self.newton_decrement, self.convergence_note = None, ""
         if self.best:
             self._diagnose()
 
@@ -266,11 +311,7 @@ class FitResult:
         def f(v):
             val = ll({fr.key: fr.from_u(x) for fr, x in zip(frees, v)})
             return -val if math.isfinite(val) else BIG
-        h, g = 1e-3, []
-        for i in range(len(u)):
-            e = np.zeros_like(u); e[i] = h
-            g.append((f(u + e) - f(u - e)) / (2 * h))
-        self.gradient_max = float(np.max(np.abs(g)))
+        self.gradient_max, self.newton_decrement, self.convergence_note = _convergence(f, u)
         for fr, x in zip(frees, u):
             z = float(expit(x))
             if z < 1e-3 or z > 1 - 1e-3:
@@ -284,8 +325,9 @@ class FitResult:
                  not starts_ll or best["loglik"] >= max(starts_ll) - 1e-9, f"best {best['loglik']:.6f}, best start {max(starts_ll):.6f}" if starts_ll else "no start evaluated"),
             _row("reevaluate", "Evaluating the likelihood again at the reported values gives the recorded value",
                  abs(again - best["loglik"]) <= 1e-9 * max(1.0, abs(best["loglik"])), f"{again:.9f} against {best['loglik']:.9f}"),
-            _row("gradient", "The gradient of the log-likelihood at the optimum is near zero (a step of 0.001 on the search scale changes it by under 0.0001)",
-                 self.gradient_max < 0.1, f"largest component {self.gradient_max:.1e}" + (f"; at a bound: {', '.join(b['key'] for b in self.at_bound)}" if self.at_bound else "")),
+            _row("gradient", f"The optimum is converged: the gradient that remains would improve the log-likelihood by less than {CONVERGED_DECREMENT:g} (expected gain of one Newton step)",
+                 self.newton_decrement is not None and self.newton_decrement < CONVERGED_DECREMENT,
+                 f"expected gain {self.newton_decrement:.1e}; {self.convergence_note}" + (f"; at a bound: {', '.join(b['key'] for b in self.at_bound)}" if self.at_bound else "")),
         ]
 
     def agreement_note(self):
@@ -309,7 +351,7 @@ class FitResult:
         ll = self.likelihood
         return clean(dict(status=self.status, loglik=self.loglik, best=self.theta, n_free=self.n_free, n_observations=ll.n_observations,
                           free=[f.to_dict() for f in self.frees], options=self.opts, starts=self.starts, n_starts_at_best=self.n_at_best,
-                          at_bound=self.at_bound, gradient_max=self.gradient_max, checks=self.checks, agreement=self.agreement_note(),
+                          at_bound=self.at_bound, gradient_max=self.gradient_max, newton_decrement=self.newton_decrement, convergence_note=self.convergence_note, checks=self.checks, agreement=self.agreement_note(),
                           elapsed_s=self.elapsed, settings_sha256=self.settings_sha256, spec_sha256=ll.spec_sha256,
                           data_sha256=ll.data.data_sha256, model_sha256=ll.model.hash))
 

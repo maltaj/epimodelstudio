@@ -192,3 +192,61 @@ def test_a_model_that_cannot_be_simulated_anywhere_fails_cleanly():
     r = OPT.fit(dead, dict(FIT_BETA, n_starts=2))
     assert r.theta is None and r.loglik is None and r.checks == []
     assert all(s["status"].startswith("failed") for s in r.starts)
+
+
+# ---------------------------------------------------------------------------------------------- convergence check
+def _quad(a, x0=0.0, cubic=0.0):
+    def f(u):
+        x = np.asarray(u, float) - x0
+        return float(0.5 * np.sum(np.asarray(a) * x ** 2) + cubic / 6 * np.sum(x ** 3))
+    return f
+
+
+def test_a_sharp_converged_optimum_passes_though_a_fixed_step_would_see_a_gradient():
+    f = _quad([5e6], cubic=1e8)                                   # standard deviation 4e-4, below the old fixed step of 1e-3
+    old = (f([1e-3]) - f([-1e-3])) / 2e-3
+    assert abs(old) > 0.1                                          # the old rule would have failed this optimum
+    gmax, dec, note = OPT._convergence(f, np.array([0.0]))
+    assert dec < 1e-3 < OPT.CONVERGED_DECREMENT
+
+
+def test_an_unconverged_point_fails_in_proportion_to_what_it_could_still_gain():
+    f = _quad([5e6, 1e3], x0=np.array([0.3, -0.2]))
+    near = OPT._convergence(f, np.array([0.3 + 1e-5, -0.2 + 1e-3]))[1]
+    far = OPT._convergence(f, np.array([0.3 + 0.01, -0.2]))[1]
+    assert near < OPT.CONVERGED_DECREMENT < far
+    assert far == pytest.approx(0.5 * 5e6 * 0.01 ** 2, rel=1e-3)   # the Newton decrement of a quadratic is its exact remaining gain
+
+
+def test_a_correlated_pair_is_judged_by_its_joint_curvature():
+    A = np.array([[4e6, 3.9e6], [3.9e6, 4e6]])
+    f = lambda u: float(0.5 * np.asarray(u) @ A @ np.asarray(u))
+    d = np.array([1e-4, -1e-4])                                     # along the sharp ridge direction
+    assert OPT._convergence(f, d)[1] == pytest.approx(0.5 * d @ A @ d, rel=1e-3)
+
+
+def test_a_flat_direction_with_a_real_slope_fails_and_a_flat_one_without_passes():
+    flat_bad = lambda u: float(0.5 * 1e3 * u[0] ** 2 + 1.0 * u[1])           # minus log-likelihood still falling along u1
+    flat_ok = lambda u: float(0.5 * 1e3 * u[0] ** 2 + 0.01 * u[1])
+    assert OPT._convergence(flat_bad, np.zeros(2))[1] == float("inf")
+    assert OPT._convergence(flat_ok, np.zeros(2))[1] < OPT.CONVERGED_DECREMENT
+
+
+def test_negative_curvature_is_not_a_maximum():
+    f = lambda u: float(-0.5 * 1e3 * u[0] ** 2 + 0.5 * 1e3 * u[1] ** 2)
+    assert OPT._convergence(f, np.zeros(2))[1] == float("inf")
+
+
+def test_a_real_high_count_fit_is_judged_converged():
+    m = Model("big SIR", ["S", "I", "R"], {"beta": 0.4, "gamma": 0.2},
+              [dict(src="S", dst="I", rate="beta*S*I/N", infection=True), dict(src="I", dst="R", rate="gamma*I")],
+              ["I"], dict(S=5e6 - 50, I=50.0, R=0.0), t_end=200.0)
+    m.declare(time_unit="day", pop_unit="people", param_info={"beta": dict(unit="1/day"), "gamma": dict(unit="1/day")})
+    spec = dict(series=[dict(name="cases", anchor="start", noise="poisson")])
+    mu = FO.Likelihood(m, to_dataset([1] * len(DATES)), spec).predict({"beta": 0.4})["cases"]
+    data = to_dataset([int(round(v)) for v in mu])
+    ll = FO.Likelihood(m, data, spec)
+    r = OPT.fit(ll, dict(parameters={"beta": dict(min=0.05, max=3.0, start=0.9), "gamma": dict(min=0.05, max=1.0, start=0.3)}, n_starts=4, seed=1))
+    row = {c["key"]: c for c in r.checks}["gradient"]
+    assert row["status"] == "pass", row
+    assert r.newton_decrement < OPT.CONVERGED_DECREMENT and r.convergence_note
