@@ -315,9 +315,10 @@ class Likelihood:
         return out
 
     # ---- simulation and prediction
-    def simulate(self, theta=None):
-        """States and running new-infection counts on the time grid. Returns (states, counts) with shapes (n_comp, n_t) and (n_groups, n_t),
-        or None when the integration fails."""
+    def simulate(self, theta=None, grid=None):
+        """States and running new-infection counts on the time grid (the data grid unless `grid` is given). Returns (states, counts) with shapes
+        (n_comp, n_t) and (n_groups, n_t), or None when the integration fails."""
+        grid = self.grid if grid is None else grid
         m = self.model
         theta = theta or {}
         known = list(m.parameters) + self.obs_keys() + self.init_keys()
@@ -333,7 +334,7 @@ class Likelihood:
             return np.concatenate([d, [float(fl(*y[:n], *pv)) for fl in self._fl]]) if ng else d
         y0 = [float(theta.get(f"init:{c}", m.init[c])) for c in m.compartments] + [0.0] * ng
         try:
-            s = solve_ivp(rhs, (0.0, float(self.grid[-1])), y0, method=ST.FIT["method"], t_eval=self.grid, rtol=ST.FIT["rtol"], atol=ST.FIT["atol"])
+            s = solve_ivp(rhs, (0.0, float(grid[-1])), y0, method=ST.FIT["method"], t_eval=grid, rtol=ST.FIT["rtol"], atol=ST.FIT["atol"])
         except (ValueError, FloatingPointError, OverflowError):
             return None
         if not s.success or not np.all(np.isfinite(s.y)):
@@ -376,6 +377,42 @@ class Likelihood:
                 mean = states[self.model.compartments.index(s["q"])][s["idx"]]
             out[c["name"]] = rho * np.maximum(mean, 0.0)
         return out
+
+    def curve(self, theta=None, n=120, extend=0.0):
+        """The expected observed values as a smooth curve, for plotting and bands: for `n` times from the first to the last row (plus `extend`
+        times the span beyond the last row) the value a data row at that time would have: the model count over the reporting period for new
+        infections (a period starting or ending at that time, as the series is anchored), the running total for a cumulative series, the state
+        for a compartment. Returns dict(times=<model time>, series={name: array}) or None when the model cannot be simulated."""
+        theta = theta or {}
+        t0, t1 = float(self.t[0]), float(self.t[-1])
+        times = np.linspace(t0, t1 + extend * (t1 - t0), int(n))
+        need = [np.array([0.0]), times]
+        for s in self._series:
+            if s["q"] == "new_infections":
+                per = s["period"]
+                need += [times - per if s["spec"]["anchor"] == "end" else times, times if s["spec"]["anchor"] == "end" else times + per]
+        grid = np.unique(np.round(np.concatenate(need), 12))
+        grid = grid[grid >= 0]
+        sim = self.simulate(theta, grid)
+        if sim is None:
+            return None
+        states, counts = sim
+        at = lambda tt: np.searchsorted(grid, np.round(tt, 12))
+        out = {}
+        for s in self._series:
+            c = s["spec"]
+            rho = self.obs_value(c, "reporting_fraction", theta)
+            if s["q"] == "new_infections":
+                gi = self._groups.index(s["group_key"])
+                lo, hi = (times - s["period"], times) if c["anchor"] == "end" else (times, times + s["period"])
+                lo = np.maximum(lo, 0.0)
+                out[c["name"]] = rho * np.maximum(counts[gi][at(hi)] - counts[gi][at(lo)], 0.0)
+            elif s["q"] == "cumulative_new_infections":
+                gi = self._groups.index(s["group_key"])
+                out[c["name"]] = c.get("baseline", 0.0) + rho * np.maximum(counts[gi][at(times)], 0.0)
+            else:
+                out[c["name"]] = rho * np.maximum(states[self.model.compartments.index(s["q"])][at(times)], 0.0)
+        return dict(times=times, series=out)
 
     def terms(self, theta=None):
         """Log-likelihood terms per series: {name: array, NaN where the row is missing or left out}; None when the model cannot be simulated."""
