@@ -17,6 +17,11 @@ const runner = (over = {}) => ({ run: { phase: "idle", id: null, job: null, erro
 const state = () => JSON.parse(screen.getByTestId("fit").getAttribute("data-json"));
 
 describe("the Data tab", () => {
+  it("says truthfully that the file goes to the server and what is kept", () => {
+    render(<Host initial={null} pv={null} runner={runner()} />);
+    expect(screen.getByText(/sent to the server to be read, and the server keeps nothing of it/)).toBeTruthy();
+    expect(screen.queryByText(/never leave your computer/)).toBeNull();
+  });
   it("asks what a row's date means, with no default, and keeps the choice in the specification", () => {
     render(<Host initial={{ data, spec }} runner={runner()} />);
     const first = screen.getByRole("button", { name: "The first day of the period" });

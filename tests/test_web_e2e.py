@@ -213,17 +213,17 @@ def test_export_then_import_gives_the_same_model(page, tmp_path):
     page.accept_next = True          # "replace the model you are editing?"
     open_file_menu(page); page.get_by_role("button", name="New").click()
     count(page, ".react-flow__node-compartment", 0)
-    page.locator("input[type=file]").set_input_files(str(path))
+    page.locator("input[type=file][accept*='json']").set_input_files(str(path))
     count(page, ".react-flow__node-compartment", 4)
     assert "Imported out.json" in page.locator(".banner").inner_text()
 
 
 def test_importing_the_wrong_kind_of_file_shows_an_error_and_keeps_the_model(page, tmp_path):
     bad = tmp_path / "bad.json"; bad.write_text('{"hello": 1}', encoding="utf-8")
-    page.locator("input[type=file]").set_input_files(str(bad))
+    page.locator("input[type=file][accept*='json']").set_input_files(str(bad))
     pw.expect(page.locator(".banner")).to_contain_text("does not look like a model file"); assert nodes(page) == ["I", "R", "S"]
     notjson = tmp_path / "x.json"; notjson.write_text("{nope", encoding="utf-8")
-    page.locator("input[type=file]").set_input_files(str(notjson))
+    page.locator("input[type=file][accept*='json']").set_input_files(str(notjson))
     pw.expect(page.locator(".banner")).to_contain_text("not valid JSON")
 
 
@@ -470,7 +470,7 @@ def test_step_hint_follows_the_work_and_file_menu_holds_new_import_export(page):
     pw.expect(hint).to_contain_text("Step 1 of 3")
     pw.expect(page.locator(".filemenu .menu")).not_to_be_visible()      # the menu closes after a choice
     assert [t.inner_text() for t in page.get_by_role("tab").all()][:1] == ["Model"]
-    assert len(page.get_by_role("tab").all()) == 3
+    assert len(page.get_by_role("tab").all()) == 4
 
 
 def test_outside_markers_are_small(page):
@@ -564,7 +564,7 @@ def test_exported_project_file_brings_back_the_model_and_the_dragged_label(page,
     open_file_menu(page); page.get_by_role("button", name="New").click()
     count(page, ".react-flow__node-compartment", 0)
     page.accept_next = True
-    page.locator("input[type=file]").set_input_files(str(path))
+    page.locator("input[type=file][accept*='json']").set_input_files(str(path))
     count(page, ".react-flow__node-compartment", 3)
     pw.expect(page.locator(".banner")).to_contain_text("project file")
     page.wait_for_timeout(1500)
@@ -583,7 +583,7 @@ def test_a_saved_project_can_be_exported_from_the_projects_window_and_a_bad_file
     bad = tmp_path / "bad.json"
     bad.write_text('{"format": "epimodel-project", "version": 7, "doc": {}}')
     page.keyboard.press("Escape")
-    page.locator("input[type=file]").set_input_files(str(bad))
+    page.locator("input[type=file][accept*='json']").set_input_files(str(bad))
     pw.expect(page.locator(".banner.error")).to_contain_text("newer version")
 
 
@@ -703,7 +703,7 @@ def test_help_has_a_limits_panel_that_names_the_labels_and_where_work_is_kept(pa
     page.get_by_role("tab", name="Help").click()
     page.get_by_role("button", name="Limits").click()
     box = page.locator(".limits")
-    for text in ("DERIVED", "CHECKED NUMERICALLY", "NOT DECIDED", "does not fit them to data", "Export project", "no time variable"):
+    for text in ("DERIVED", "CHECKED NUMERICALLY", "NOT DECIDED", "Fitting to data", "ESTIMATED", "Export project", "no time variable"):
         pw.expect(box).to_contain_text(text)
     assert page.dialogs == []
 
@@ -778,7 +778,7 @@ def test_a_failed_import_keeps_undo_and_a_second_tab_is_told_about_the_shared_dr
     page.get_by_label("Model name").fill("Tab one"); page.get_by_label("Model name").press("Enter")
     page.wait_for_timeout(300)
     bad = tmp_path / "x.json"; bad.write_text("{nope", encoding="utf-8")
-    page.locator("input[type=file]").set_input_files(str(bad))
+    page.locator("input[type=file][accept*='json']").set_input_files(str(bad))
     pw.expect(page.locator(".banner")).to_contain_text("not valid JSON")
     pw.expect(page.get_by_role("button", name="Undo")).to_be_enabled()         # the message did not wipe the history
     # a second tab at the same address changes the shared draft
@@ -787,3 +787,81 @@ def test_a_failed_import_keeps_undo_and_a_second_tab_is_told_about_the_shared_dr
     other.get_by_label("Model name").fill("Tab two"); other.get_by_label("Model name").press("Enter")
     pw.expect(page.locator(".banner")).to_contain_text("another tab", timeout=10000)
     other.close()
+
+
+# ---------------------------------------------------------------------------------------------------- fitting (step 9)
+FIT_CSV = "date,cases,deaths\n" + "".join(f"{d},{c},0\n" for d, c in zip(
+    ["2020-03-02", "2020-03-09", "2020-03-16", "2020-03-23", "2020-03-30", "2020-04-06", "2020-04-13", "2020-04-20"], [37, 91, 210, 420, 640, 590, 380, 190]))
+
+
+def read_data(page, tmp_path):
+    f = tmp_path / "cases.csv"; f.write_text(FIT_CSV)
+    page.get_by_role("tab", name="Setup").click()
+    page.get_by_label("Time unit").select_option("day")
+    page.get_by_role("tab", name="Data").click()
+    page.set_input_files("input[type=file][accept*='csv']", str(f))
+    page.get_by_role("button", name="Read the file with these choices").click()
+    page.wait_for_selector("text=How the counts were measured")
+
+
+def test_the_data_tab_will_not_fit_until_the_reading_is_confirmed_and_something_is_ticked(page, tmp_path):
+    read_data(page, tmp_path)
+    go = page.get_by_role("button", name="Fit the model to the data")
+    pw.expect(go).to_be_disabled()
+    page.get_by_role("button", name="The first day of the period").click()
+    page.wait_for_selector("text=new infections in the 7 days starting on that date", timeout=15000)
+    assert "Confirm how your data will be read." in page.inner_text(".datatab")
+    page.get_by_label("This is how my data should be read.").check()
+    assert "Tick at least one parameter" in page.inner_text(".datatab")
+    page.get_by_role("tab", name="Model").click()
+    page.get_by_label("Fit beta to the data").check()
+    page.get_by_role("tab", name="Data").click()
+    pw.expect(go).to_be_enabled()
+    page.get_by_role("button", name="The last day of the period").click()           # changing the reading withdraws the confirmation
+    pw.expect(go).to_be_disabled(timeout=15000)
+
+
+def test_a_fit_runs_from_the_file_to_a_labelled_result_and_goes_stale_when_the_model_changes(page, tmp_path):
+    read_data(page, tmp_path)
+    page.get_by_role("button", name="The first day of the period").click()
+    page.wait_for_selector("text=This is how my data should be read", timeout=15000)
+    page.get_by_label("This is how my data should be read.").check()
+    page.get_by_label("Intervals for each estimate (profile likelihood)").uncheck()
+    page.get_by_label("A band around the fitted curve, and the range of R0").uncheck()
+    page.get_by_label("Check whether the data can separate the fitted quantities").uncheck()
+    page.get_by_role("tab", name="Model").click()
+    page.get_by_label("Fit beta to the data").check()
+    page.get_by_role("tab", name="Data").click()
+    page.get_by_label("Time allowed in minutes").fill("1")
+    page.get_by_role("button", name="Fit the model to the data").click()
+    page.wait_for_selector(".fitresults", timeout=240000)
+    text = page.inner_text(".fitresults")
+    assert ("ESTIMATED" in text or "NOT DECIDED" in text) and "beta" in text and "no interval was computed" in text
+    assert "Last fit:" in page.inner_text(".datatab")
+    page.get_by_role("tab", name="Files").click()
+    assert "Download the bundle" in page.inner_text(".fitresults")
+    page.get_by_role("tab", name="Model").click()
+    page.get_by_label("Value of beta").fill("0.9")
+    pw.expect(page.locator(".fitresults")).to_contain_text("belongs to an earlier version of the model", timeout=15000)
+
+
+def test_an_exported_project_keeps_the_data_and_the_fit_settings(page, tmp_path):
+    read_data(page, tmp_path)
+    page.get_by_role("button", name="The first day of the period").click()
+    page.get_by_role("tab", name="Model").click()
+    page.get_by_label("Fit beta to the data").check()
+    open_file_menu(page)
+    with page.expect_download() as d:
+        page.get_by_role("button", name="Export project").click()
+    out = tmp_path / "p.json"; d.value.save_as(str(out))
+    doc = json.loads(out.read_text())
+    assert doc["fit"]["data"]["series"][0]["name"] == "cases" and "beta" in doc["fit"]["settings"]["parameters"] and doc["fit"]["spec"]["series"][0]["anchor"] == "start"
+    assert "deaths" not in json.dumps(doc["fit"]["data"])                                 # only the mapped column is kept
+    page.reload(); page.wait_for_selector(".react-flow__node")
+    open_file_menu(page)
+    page.accept_next = True
+    page.set_input_files("input[type=file][accept*='json']", str(out))
+    page.get_by_role("tab", name="Data").click()
+    pw.expect(page.locator(".datatab")).to_contain_text("This project already holds data: cases, 8 rows", timeout=15000)
+    page.get_by_role("tab", name="Model").click()
+    pw.expect(page.get_by_label("Fit beta to the data")).to_be_checked()

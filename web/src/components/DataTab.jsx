@@ -74,7 +74,7 @@ export default function DataTab({ model, fit, setFit, preview, previewState, val
   return (
     <div className="panel datatab">
       <h4>1. Your data file</h4>
-      <p className="hint">A CSV file with one row per date. Only the columns you choose below are kept in the project; the rest never leave your computer's memory.</p>
+      <p className="hint">A CSV file with one row per date. The file is sent to the server to be read, and the server keeps nothing of it. Only the columns you choose below are kept, in the project.</p>
       <input ref={input} type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" hidden onChange={(e) => { choose(e.target.files[0]); e.target.value = ""; }} />
       <button onClick={() => input.current.click()} disabled={busy || running}>{file || (fit && fit.data) ? "Choose another file…" : "Choose a CSV file…"}</button>
       {problem && <div className="note bad" role="alert">{problem}</div>}

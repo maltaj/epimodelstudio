@@ -24,6 +24,8 @@ const SECTIONS = [
     "The identifiability test is local and generic: it looks for combinations of fitted quantities that the data cannot separate at the points tried. It is not a proof of structural identifiability and it does not cover noise parameters. A clean result does not mean narrow intervals.",
     "Not modelled: reporting delays, seasonality (rates that change with the calendar) and fitting several regions together. A fit uses one dataset and one set of series. Month and year are converted to days with mean lengths, with a warning.",
     "Data: only the columns that are mapped are kept. For an incidence series, whether a row's date starts or ends its reporting period must be confirmed, because there is no default. A long-format file is read through a filter and an indicator or a checked sum; a file that needs both a sum and an indicator is not read.",
+    "In the Data tab, a file with one row per date and group is read by using one group or by adding the groups up after you confirm they do not overlap. A file with a column that names what each row measures (for example cases and deaths stacked in one column) must be spread into separate columns first.",
+    "The figure, the full report and the downloads of a fit are kept by the server for a limited time. A saved project or an exported project file keeps the fit record, with the data inside it, but not the report. The working draft is saved automatically for the model only: use Save or Export project to keep a fit.",
   ]],
   ["Models taken from papers", [
     "A built-in model follows the paper named in its Source tab. Read that entry for what is stated in the paper and what was chosen when building it, and compare it with the original before relying on it.",

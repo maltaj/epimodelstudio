@@ -85,3 +85,10 @@ def test_without_a_fit_the_methods_text_and_glossary_are_unchanged(tmp_path):
     cite = open(os.path.join(d, "how_to_cite.txt"), encoding="utf-8").read()
     md = open(os.path.join(d, "report.md"), encoding="utf-8").read()
     assert "maximum likelihood" not in cite and "Raue" not in cite and "Profile-likelihood interval" not in md and "Uncertainty band" not in md
+
+
+def test_the_limits_page_states_what_the_data_screen_does_not_do_or_keep():
+    flat = " ".join(LIMITS.split())
+    for needle in ("spread into separate columns first", "kept by the server for a limited time", "keeps the fit record, with the data inside it, but not the report",
+                   "saved automatically for the model only"):
+        assert needle in flat, needle
