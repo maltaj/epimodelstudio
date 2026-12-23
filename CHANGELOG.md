@@ -2,6 +2,8 @@
 
 ## Unreleased (branch fitting-v2)
 
+- Fit record (`fit_record.py`): one plain-data record per fit (data embedded, specification, settings, estimates and intervals, bands, identifiability, every cross-check row, limitations) with the four hashes and one record hash; fitted values are labelled ESTIMATED, or NOT DECIDED with the reason when a cross-check failed or the fit was stopped; `verify` rebuilds the likelihood from the record and the model and says REPRODUCED or DIFFERS (optionally refitting). 18 tests.
+
 - Local identifiability test (`fit_ident.py`): sensitivities of the expected observed values to the fitted parameters, initial values and reporting fractions, at the fitted values and at random points inside the bounds; says which combinations cannot be separated by the data design and names them; also runs before fitting. Labelled CHECKED NUMERICALLY (local and generic, not a proof; noise parameters not covered). 13 tests.
 
 - Likelihood-region sampler: the bisection along each chord now stops at a tolerance relative to the chord found, not to the whole box, so a region far smaller than its box is reached out to its edges (first found by the band coverage check: 89% against 95%).
