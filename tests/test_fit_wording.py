@@ -92,3 +92,11 @@ def test_the_limits_page_states_what_the_data_screen_does_not_do_or_keep():
     for needle in ("spread into separate columns first", "kept by the server for a limited time", "keeps the fit record, with the data inside it, but not the report",
                    "saved automatically for the model only"):
         assert needle in flat, needle
+
+
+def test_the_identifiability_term_says_it_is_local_and_not_a_proof_and_travels_with_a_fit_report():
+    from epimodelstudio import glossary as G, fit_report as FR
+    e = G.BY_ID["identifiability"]
+    text = " ".join(str(v) for v in e.values())
+    assert "not a proof" in text and "noise parameters" in text
+    assert "identifiability" in FR.GLOSSARY_IDS

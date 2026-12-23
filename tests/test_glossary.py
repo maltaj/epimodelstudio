@@ -13,12 +13,12 @@ AGREED_TERMS = {
 }
 
 
-FIT_TERMS = {"estimated", "profile_interval", "fit_band"}            # added with fitting to data (0.12.0)
+FIT_TERMS = {"estimated", "profile_interval", "fit_band", "identifiability"}            # added with fitting to data (0.12.0)
 
 
-def test_the_agreed_28_terms_and_the_three_fitting_terms_are_present_exactly_once():
+def test_the_agreed_28_terms_and_the_four_fitting_terms_are_present_exactly_once():
     ids = [e["id"] for e in G.GLOSSARY]
-    assert len(AGREED_TERMS) == 28 and len(ids) == len(set(ids)) == 31 and set(ids) == AGREED_TERMS | FIT_TERMS
+    assert len(AGREED_TERMS) == 28 and len(ids) == len(set(ids)) == 32 and set(ids) == AGREED_TERMS | FIT_TERMS
 
 
 @pytest.mark.parametrize("e", G.GLOSSARY, ids=lambda e: e["id"])
@@ -90,7 +90,7 @@ def test_api_serves_the_glossary(tmp_path):
     c, app = make(tmp_path)
     try:
         r = c.get("/api/glossary")
-        assert r.status_code == 200 and len(r.json()) == 31
+        assert r.status_code == 200 and len(r.json()) == 32
         assert {e["id"] for e in r.json()} == AGREED_TERMS | FIT_TERMS and all(e["refs"] for e in r.json())
     finally:
         app.state.store.shutdown()

@@ -48,7 +48,7 @@ export default function FitResults({ record, stale, run, onTerm }) {
           {!ident && <p>The identifiability test was not run for this fit.</p>}
           {ident && (
             <>
-              <p><b><Term>{ident.verdict}</Term>.</b> {ident.label}</p>
+              <p><b><Term>{ident.verdict}</Term>.</b> {ident.label} <Term id="identifiability" onTerm={onTerm}>What is identifiability?</Term></p>
               <p>{ident.statement}</p>
               {ident.stopped && <div className="note warn">The test did not finish ({ident.stopped}); its result is incomplete.</div>}
               {ident.confounded.length > 0 && <><p>These combinations of fitted quantities cannot be separated by these data (signed loadings):</p><ul>{ident.confounded.map((c, i) => <li key={i}>{c}</li>)}</ul></>}

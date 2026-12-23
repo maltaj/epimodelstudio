@@ -11,7 +11,7 @@ from . import fit_record as FR
 from .fit_opt import FitError
 
 SOURCE_TEXT = "fitted (ESTIMATED)"
-GLOSSARY_IDS = ["estimated", "profile_interval", "fit_band"]       # terms added to the glossary section of a report made with a fit
+GLOSSARY_IDS = ["estimated", "profile_interval", "fit_band", "identifiability"]       # terms added to the glossary section of a report made with a fit
 
 NOTE = ("Values marked `[ESTIMATED]` were fitted to data (section \"Fitting to data\"). The labels `[DERIVED]`, `[CHECKED NUMERICALLY]` and `[NOT DECIDED]` "
         "in this report hold at the fitted values only; they say nothing about other values.")

@@ -172,6 +172,10 @@ GLOSSARY = [
        "The shaded band around a fitted epidemic curve.",
        "It is not a prediction interval for the data: many observed points can lie outside it, because it leaves out observation noise.",
        "The pointwise minimum and maximum of the model's expected value over parameter sets sampled from the joint likelihood region.", TOOL),
+    _e("identifiability", "Identifiability", "Whether the data can tell apart the quantities being fitted: if two combinations give the same curve, the data cannot choose between them.",
+       "If a reporting fraction and the initial number infected only ever appear as their product, any pair with the same product fits equally well.",
+       "The test in this tool is local and generic: it looks for combinations the data cannot separate at the points tried. It is not a proof, it does not cover noise parameters, and a clean result does not mean narrow intervals.",
+       "The sensitivity matrix of the log expected values with respect to the fitted quantities, on the optimiser's search scale, at the fitted values and at random points inside the bounds; a smallest-to-largest singular value ratio below 1e-5 marks a confounded combination.", 'Raue et al. (2009), Structural and practical identifiability analysis of partially observed dynamical models by exploiting the profile likelihood, Bioinformatics 25(15), 1923-1929'),
 ]
 
 # which terms explain which kind of statement in the plain-language findings
