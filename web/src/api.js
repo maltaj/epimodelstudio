@@ -52,6 +52,17 @@ export const api = {
     }
     return res.blob();
   },
+  /** The first look at a data file: columns, kinds, first rows, a guess at the time column. */
+  dataInspect: (csv) => post("/api/data/inspect", { csv }),
+  /** The file read with a column mapping: the data record (only the mapped columns), a summary, notes and the suggested time unit. */
+  dataRead: (csv, mapping, numeric_time_unit) => post("/api/data/read", { csv, mapping, numeric_time_unit }),
+  /** What a fit would do, checked without running it: how the data are read, the quantities that can be fitted, the time budget. */
+  fitPreview: (job, signal) => post("/api/fits/preview", job, signal),
+  fitSubmit: (job) => post("/api/fits", job),
+  fit: (id) => call(`/api/fits/${id}`),
+  fitRemove: (id) => call(`/api/fits/${id}`, { method: "DELETE" }),
+  fitFileUrl: (id, name) => `${BASE}/api/fits/${id}/files/${name}`,
+  fitFile: (id, name) => call(`/api/fits/${id}/files/${name}`),
   submit: (doc) => post("/api/analyses", doc),
   analysis: (id) => call(`/api/analyses/${id}`),
   remove: (id) => call(`/api/analyses/${id}`, { method: "DELETE" }),

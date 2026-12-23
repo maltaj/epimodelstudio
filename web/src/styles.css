@@ -146,3 +146,30 @@ button.accent { border-color: #2f5bd0; color: #2f5bd0; font-weight: 600; }
 .limits { padding: 8px 14px; } .limits h4 { margin: 12px 0 4px; } .limits ul { margin: 0; padding-left: 20px; font-size: 13px; } .limits li { margin: 4px 0; }
 .about textarea { width: 100%; box-sizing: border-box; margin-top: 8px; font: 11px/1.4 ui-monospace, Consolas, monospace; border: 1px solid #aab; border-radius: 6px; padding: 6px; resize: vertical; }
 .plistbox .pname input { width: 100%; box-sizing: border-box; }
+
+/* The Data tab (fitting) */
+.datatab h4 { margin: 14px 0 4px; font-size: 13px; color: #223; }
+.datatab .previewtable { overflow: auto; max-height: 190px; border: 1px solid var(--line); border-radius: 6px; margin: 6px 0; }
+.datatab table { border-collapse: collapse; font-size: 12px; width: 100%; }
+.datatab th, .datatab td { padding: 3px 7px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+.datatab th { background: #f3f5fb; position: sticky; top: 0; }
+.datatab label { display: grid; gap: 3px; font-size: 12px; color: #445; margin: 6px 0; }
+.datatab label.check, .fittick label.check { display: flex; gap: 6px; align-items: flex-start; font-size: 13px; color: #223; }
+.datatab label.check input { margin-top: 3px; }
+.datatab .dcard { grid-template-columns: 1fr 1fr 28px; }
+.datatab .obscard { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 8px 0; display: grid; gap: 6px; }
+.datatab .dur { display: flex; gap: 8px; align-items: center; }
+.datatab .groupbox { margin: 8px 0; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.datatab .groupbox summary { cursor: pointer; font-size: 13px; }
+.datatab .problems, .datatab ul.reading { margin: 6px 0 6px 18px; padding: 0; font-size: 13px; }
+.datatab .problems li { color: #6b3a00; }
+.datatab ul.reading li { margin: 4px 0; }
+.datatab .confirm { background: #f2f7ff; border: 1px solid #bcd; border-radius: 6px; padding: 6px 8px; }
+.datatab .ticks, .fittick { display: grid; gap: 4px; margin: 4px 0; }
+.bounds { display: flex; gap: 6px; flex-wrap: wrap; }
+.bounds input { width: 84px; }
+.bounds label { display: grid; gap: 1px; }
+.fittick { grid-column: 1 / -1; border-top: 1px dashed var(--line); padding-top: 6px; }
+.note.warn { background: #fff6e0; color: #5c3b00; }
+.datatab .dur label.check { white-space: nowrap; margin: 0; }
+.datatab .dur .num { min-width: 0; }

@@ -295,7 +295,9 @@ def inspect_csv(data):
             kind = "number"
         else:
             kind = "date" if vals and all(_is_date(v) for v in vals) else "text"
-        cols.append(dict(name=h, kind=kind, missing=len(rows) - len(vals)))
+        distinct = sorted({v.strip() for v in vals})
+        cols.append(dict(name=h, kind=kind, missing=len(rows) - len(vals),
+                         values=distinct if kind == "text" and len(distinct) <= ST.FITJOB["max_group_values"] else None))      # the groups of a text column, for the group choices
     ti = next((j for j, c in enumerate(cols) if c["kind"] == "date"), None)
     if ti is None:
         for j, c in enumerate(cols):
@@ -320,8 +322,13 @@ def _is_date(v):
 
 
 # ---------------------------------------------------------------------------------------------------- the dataset
+def _plain(v):
+    """A count as the checksum sees it: 37.0 and 37 are the same number. A browser writes 37.0 as 37, so a record that went through one must still verify."""
+    return int(v) if isinstance(v, float) and math.isfinite(v) and v == int(v) else v
+
+
 def _digest(time, time_unit, series, reading=None):
-    body = dict(time=time, time_unit=time_unit, series=[dict(name=s["name"], quantity=s["quantity"], values=s["values"]) for s in series])
+    body = dict(time=time, time_unit=time_unit, series=[dict(name=s["name"], quantity=s["quantity"], values=[_plain(v) for v in s["values"]]) for s in series])
     if reading:
         body["reading"] = reading                                                   # how a long file was read is part of what the data is
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()

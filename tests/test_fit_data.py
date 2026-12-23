@@ -236,3 +236,16 @@ def test_a_sum_with_a_missing_value_in_one_group_is_missing_not_a_smaller_total(
 def test_long_format_refusals_with_a_reason(mapping, msg):
     with pytest.raises(D.DataError, match=msg):
         D.load_csv(LONG, mapping)
+
+
+def test_the_checksum_survives_a_round_trip_through_a_browser_that_writes_37_0_as_37():
+    csv = "date,cases\n2020-03-02,37.0\n2020-03-09,91.0\n2020-03-16,5.5\n"
+    m = {"time": "date", "series": [{"column": "cases", "name": "c", "quantity": "new_infections"}]}
+    ds = D.load_csv(csv, m)
+    d = ds.to_dict()
+    d = json.loads(json.dumps(d).replace("37.0", "37").replace("91.0", "91"))             # what JSON.stringify does to whole numbers
+    assert D.Dataset.from_dict(d).data_sha256 == ds.data_sha256
+    assert D.load_csv(csv.replace("37.0", "37").replace("91.0", "91"), m).data_sha256 == ds.data_sha256
+    d["series"][0]["values"][2] = 5.6                                                         # a real change is still caught
+    with pytest.raises(D.DataError):
+        D.Dataset.from_dict(d)

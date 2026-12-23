@@ -109,3 +109,89 @@ export function useGlossary() {
   }, []);
   return g || { list: [], byId: {} };
 }
+
+/** What a fit would do, asked of the server shortly after the last change. `job` is null while there is nothing to check. */
+export function useFitPreview(job, delay = 500) {
+  const [state, setState] = useState({ preview: null, error: null, checking: false });
+  const key = job ? JSON.stringify(job) : null;
+  useEffect(() => {
+    if (!key) { setState({ preview: null, error: null, checking: false }); return undefined; }
+    const ctl = new AbortController();
+    setState((s) => ({ ...s, checking: true }));
+    const t = setTimeout(async () => {
+      try {
+        const preview = await api.fitPreview(JSON.parse(key), ctl.signal);
+        setState({ preview, error: null, checking: false });
+      } catch (e) {
+        if (e.name === "AbortError") return;
+        setState({ preview: null, error: e.message, checking: false });
+      }
+    }, delay);
+    return () => { clearTimeout(t); ctl.abort(); };
+  }, [key, delay]);
+  return state;
+}
+
+/** Start a fit and follow it. A reload keeps the job (its id is remembered for this tab), because a fit can take longer than a visit. */
+export function useFitRun(pollMs = 2000) {
+  const [run, setRun] = useState({ phase: "idle", id: null, job: null, error: null, record: null });
+  const timer = useRef(null);
+  const alive = useRef(true);
+  const gen = useRef(0);
+  const KEY = "epimodel.fit.job";
+  const remember = (id) => { try { id ? sessionStorage.setItem(KEY, id) : sessionStorage.removeItem(KEY); } catch { /* storage blocked */ } };
+  useEffect(() => () => { alive.current = false; clearTimeout(timer.current); }, []);
+
+  const poll = useCallback(async (id, g) => {
+    try {
+      const job = await api.fit(id);
+      if (!alive.current || g !== gen.current) return;
+      if (job.status === "done") {
+        let record = null;
+        try { record = await api.fitFile(id, "fit_record.json"); } catch { /* the report still exists */ }
+        if (!alive.current || g !== gen.current) return;
+        remember(null);
+        return setRun({ phase: "done", id, job, error: null, record });
+      }
+      if (job.status === "failed" || job.status === "timeout" || job.status === "cancelled") { remember(null); return setRun({ phase: "failed", id, job, error: job.error, record: null }); }
+      setRun({ phase: job.status, id, job, error: null, record: null });
+      timer.current = setTimeout(() => poll(id, g), pollMs);
+    } catch (e) {
+      if (!alive.current || g !== gen.current) return;
+      remember(null);
+      setRun({ phase: "failed", id, job: null, error: e.status === 404 ? "The server no longer has this fit (it may have been stopped or expired)." : e.message, record: null });
+    }
+  }, [pollMs]);
+
+  useEffect(() => {              // after a reload, pick up the fit that was running
+    let old = null;
+    try { old = sessionStorage.getItem(KEY); } catch { /* storage blocked */ }
+    if (old) { const g = ++gen.current; setRun({ phase: "running", id: old, job: null, error: null, record: null }); poll(old, g); }
+  }, [poll]);
+
+  const start = useCallback(async (job) => {
+    clearTimeout(timer.current);
+    const g = ++gen.current;
+    setRun({ phase: "submitting", id: null, job: null, error: null, record: null });
+    try {
+      const r = await api.fitSubmit(job);
+      if (!alive.current || g !== gen.current) { api.fitRemove(r.id).catch(() => {}); return; }
+      remember(r.id);
+      poll(r.id, g);
+    } catch (e) {
+      if (alive.current && g === gen.current) setRun({ phase: "failed", id: null, job: null, error: e.message, record: null });
+    }
+  }, [poll]);
+
+  const cancel = useCallback(async () => {
+    clearTimeout(timer.current);
+    gen.current += 1;
+    const id = run.id;
+    remember(null);
+    setRun({ phase: "idle", id: null, job: null, error: null, record: null });
+    if (id) { try { await api.fitRemove(id); } catch { /* already gone */ } }
+  }, [run.id]);
+
+  const reset = useCallback(() => { clearTimeout(timer.current); gen.current += 1; remember(null); setRun({ phase: "idle", id: null, job: null, error: null, record: null }); }, []);
+  return { run, start, cancel, reset };
+}

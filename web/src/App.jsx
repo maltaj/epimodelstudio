@@ -4,13 +4,15 @@ import Limits from "./components/Limits.jsx";
 import Evidence from "./components/Evidence.jsx";
 import Advisor from "./components/Advisor.jsx";
 import Projects from "./components/Projects.jsx";
+import DataTab from "./components/DataTab.jsx";
+import { buildJob, buildSettings, JOB_SCHEMA, ticksOf } from "./fitting.js";
 import { cleanLayout, MAX_FILE_BYTES, diagramFileName, downloadBlob, downloadJson, fileNameFor, hasProject, loadProject, projectFile, readProjectFile, saveProject } from "./projects.js";
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import Canvas from "./components/Canvas.jsx";
 import { SelectionPanel, ParametersPanel, SetupPanel, ChecksPanel } from "./components/Inspector.jsx";
 import Results from "./components/Findings.jsx";
 import { api } from "./api.js";
-import { useAnalysis, useValidation } from "./hooks.js";
+import { useAnalysis, useFitPreview, useFitRun, useValidation } from "./hooks.js";
 import { modelFromAny, toDoc } from "./model/ops.js";
 import * as O from "./model/ops.js";
 import { initialState, reducer } from "./model/reducer.js";
@@ -62,6 +64,24 @@ export default function App() {
   const validation = useValidation(model);
   const { run, start, cancel } = useAnalysis();
   const fileInput = useRef(null);
+  // Fitting: what the server would do with the data as chosen (checked as you go), and the fit itself. These live here, not in the tab, so a fit goes on while another tab is open.
+  const previewJob = useMemo(() => (fit && fit.data && fit.spec && validation.status === "ok" ? { schema: JOB_SCHEMA, model: toDoc(model), data: fit.data, spec: fit.spec } : null), [fit && fit.data, fit && fit.spec, model, validation.status]);
+  const previewState = useFitPreview(previewJob);
+  const fitRun = useFitRun();
+  const runner = useMemo(() => ({
+    run: fitRun.run, cancel: fitRun.cancel,
+    begin: () => fitRun.start(buildJob(toDoc(model), { ...fit, settings: buildSettings(ticksOf(fit.settings, "parameters"), ticksOf(fit.settings, "initial"), fit.settings || {}) })),
+  }), [fitRun.run, fitRun.cancel, fitRun.start, model, fit]);
+  useEffect(() => {          // a finished fit is kept with the project
+    if (fitRun.run.phase === "done" && fitRun.run.record) setFit((f) => (f ? { ...f, record: fitRun.run.record } : f));
+  }, [fitRun.run.phase, fitRun.run.record]);
+  const setTick = (name, patch) => setFit((f) => {
+    const s = (f && f.settings) || {};
+    const next = { ...(s.parameters || {}) };
+    if (patch === null) delete next[name]; else next[name] = { ...(next[name] || {}), ...patch };
+    return { ...(f || {}), settings: { ...s, parameters: next } };
+  });
+  const fitCtx = fit && fit.data ? { ticks: ticksOf(fit.settings, "parameters"), setTick } : null;
 
   useEffect(() => { api.templates().then(setTemplates).catch(() => {}); }, []);
   useEffect(() => {
@@ -182,7 +202,7 @@ export default function App() {
   const busy = run.phase === "submitting" || run.phase === "queued" || run.phase === "running";
   const canRun = validation.status === "ok" && !busy;
   const nProblems = (validation.status === "error" ? 1 : 0) + validation.warnings.length;
-  const tabs = useMemo(() => [["model", "Model"], ["setup", nProblems ? `Setup (${nProblems})` : "Setup"], ["help", "Help"]], [nProblems]);
+  const tabs = useMemo(() => [["model", "Model"], ["setup", nProblems ? `Setup (${nProblems})` : "Setup"], ["data", fit && fit.data ? "Data \u2022" : "Data"], ["help", "Help"]], [nProblems, fit && fit.data]);
   const closeMenu = () => { if (fileMenu.current) fileMenu.current.open = false; };
   saveRef.current = quickSave;
   const stepHint = model.compartments.length === 0 ? "Step 1 of 3: build your model. Pick one from Start a model, or add compartments on the canvas."
@@ -245,13 +265,14 @@ export default function App() {
           {tab === "model" && <>
             <SelectionPanel model={model} selection={selection} dispatch={dispatch} onSelect={setSelection} />
             <h3 className="panelhead">Parameters</h3>
-            <ParametersPanel model={model} dispatch={dispatch} />
+            <ParametersPanel model={model} dispatch={dispatch} fitCtx={fitCtx} />
           </>}
           {tab === "setup" && <>
             <ChecksPanel model={model} validation={validation} dispatch={dispatch} />
             <h3 className="panelhead">Setup</h3>
             <SetupPanel model={model} dispatch={dispatch} />
           </>}
+          <div hidden={tab !== "data"}><DataTab model={model} fit={fit} setFit={setFit} preview={previewState.preview} previewState={previewState} validationOk={validation.status === "ok"} runner={runner} onOpenSetup={() => setTab("setup")} /></div>
           {tab === "help" && <>
             <div className="seg" role="group" aria-label="Help topic">
               <button className={helpTab === "source" ? "on" : ""} onClick={() => setHelpTab("source")}>Source</button>

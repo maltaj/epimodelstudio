@@ -41,7 +41,7 @@ export const cleanLayout = (l) => {
 
 // The fitting part of a project (step 9b): the data record (only the mapped columns), the column mapping, the fit specification, the settings and options, and the
 // last fit record. Only these keys are kept, each must be a plain object; anything else is dropped, and a part that is too large is refused, never cut.
-export const FIT_KEYS = ["data", "mapping", "spec", "settings", "options", "record"];
+export const FIT_KEYS = ["data", "mapping", "spec", "settings", "options", "record", "confirmed"];
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 export function cleanFit(f) {
   if (!isObj(f)) return null;

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import NumberInput from "./NumberInput.jsx";
 import * as O from "../model/ops.js";
+import { suggestBounds } from "../fitting.js";
 
 /** A text field that commits on Enter or when you leave it, so half-typed names never reach the model. */
 function CommitText({ value, onCommit, label, mono, ...rest }) {
@@ -90,7 +91,18 @@ export function SelectionPanel({ model, selection, dispatch, onSelect }) {
   );
 }
 
-export function ParametersPanel({ model, dispatch }) {
+/** The "fit this" tick of one parameter, shown once a data file has been read: ticking it offers bounds a factor of 10 each way and the current value as the start. */
+function FitTick({ name, value, fitCtx }) {
+  const t = fitCtx.ticks[name];
+  return (
+    <div className="pfield pwide fittick">
+      <label className="check"><input type="checkbox" aria-label={`Fit ${name} to the data`} checked={!!t} onChange={(e) => fitCtx.setTick(name, e.target.checked ? suggestBounds(value) : null)} /> Fit this to the data</label>
+      {t && <span className="bounds">{["min", "max", "start"].map((k) => <label key={k}><span className="cap">{k}</span><NumberInput label={`${k} of ${name} for the fit`} min={0} value={t[k]} onCommit={(x) => fitCtx.setTick(name, { [k]: x })} /></label>)}</span>}
+    </div>
+  );
+}
+
+export function ParametersPanel({ model, dispatch, fitCtx = null }) {
   const names = Object.keys(model.parameters);
   const timeUnit = model.time_unit && model.time_unit !== "unspecified" ? model.time_unit : "time";
   const missing = O.missingParameters(model);
@@ -125,6 +137,7 @@ export function ParametersPanel({ model, dispatch }) {
               <span />
               <div className="pfield pwide"><span className="cap">Meaning</span>
                 <textarea aria-label={`Meaning of ${n}`} rows={2} maxLength={120} placeholder="e.g. transmission rate" value={v.label} onChange={(e) => set({ label: e.target.value.replace(/\n/g, " ") })} /></div>
+              {fitCtx && v.mode === "value" && <FitTick name={n} value={v.value} fitCtx={fitCtx} />}
             </div>
           );
         })}

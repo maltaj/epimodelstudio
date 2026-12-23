@@ -41,6 +41,17 @@ def test_inspect_says_when_the_file_looks_long_format_and_names_the_columns():
     assert r["repeats_hint"] and "long-format" in r["repeats_hint"] and "'region'" in r["repeats_hint"]
 
 
+def test_inspect_lists_the_groups_of_a_text_column_but_not_of_dates_numbers_or_free_text():
+    r = FD.inspect_csv(LONG)
+    cols = {c["name"]: c for c in r["columns"]}
+    assert cols["region"]["values"] == ["north", "south"] and cols["date"]["values"] is None and cols["cases"]["values"] is None
+    many = "date,note,cases\n" + "".join(f"2020-01-{d:02d},n{d}x,{d}\n" for d in range(1, 29)) * 3
+    assert FD.inspect_csv(many)["columns"][1]["values"] is not None
+    from epimodelstudio import settings as ST
+    too_many = "date,note,cases\n" + "".join(f"2020-01-01,id{i},{i}\n" for i in range(ST.FITJOB["max_group_values"] + 1))
+    assert FD.inspect_csv(too_many)["columns"][1]["values"] is None
+
+
 def test_inspect_refuses_what_read_table_refuses():
     with pytest.raises(FD.DataError):
         FD.inspect_csv("   ")
