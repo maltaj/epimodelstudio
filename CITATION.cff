@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
 title: "Epidemic Model Studio (epimodelstudio)"
-version: 0.12.0rc1
+version: 0.12.0rc2
 type: software
 license: MIT
 authors:

@@ -1,6 +1,6 @@
 """Every numerical setting that can influence a result, in one place. The run record in each report is written from this
 module, so what the report says was used is exactly what the code used."""
-ENGINE_VERSION = "0.12.0rc1"
+ENGINE_VERSION = "0.12.0rc2"
 REPORT_REVISION = 2          # raise this whenever the wording or layout of the printed results changes, so the server does not reuse older saved results
 SCHEMA = "epimodel-model/2"
 SCOPES_ACCEPTED = ("population",)        # the model file's "scope"; a missing scope means "population"
