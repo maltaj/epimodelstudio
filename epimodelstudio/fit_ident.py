@@ -209,7 +209,7 @@ class IdentResult:
             w = self.estimate or self.points[0]
             order = [f.key for f in self.tested]
             d = " and ".join(sorted((x["key"] for x in w.weakest["direction"]), key=order.index))
-            return (f"{LABEL}: no combination of the {k} fitted quantities ({names}) leaves the expected curve unchanged at the {len(self.points)} point(s) tried. "
+            return (f"{LABEL}: no combination of the {k} fitted quantit{'y' if k == 1 else 'ies'} ({names}) leaves the expected curve unchanged at the {len(self.points)} point(s) tried. "
                     f"The weakest direction involves {d}; its sensitivity is {w.ratio:.1e} of the strongest. A small ratio means wide intervals: see the profile intervals.")
         return "Not run."
 

@@ -2,6 +2,8 @@
 
 ## Unreleased (branch fitting-v2)
 
+- Report: `report.run(model, outdir, fit=record)` analyses the model at the fitted values and adds the section "Fitting to data" (how the data were read, figure of data, expected curve and band, estimates with intervals, band and R0 range, identifiability, every check, what the numbers do not say, hashes), a short statement in the Overview, the source "fitted (ESTIMATED)" in the parameter table, and a note that the three labels hold at the fitted values. Without a record the report is unchanged. 9 tests. Not yet in the LaTeX/PDF export or the bundle.
+
 - Fit record (`fit_record.py`): one plain-data record per fit (data embedded, specification, settings, estimates and intervals, bands, identifiability, every cross-check row, limitations) with the four hashes and one record hash; fitted values are labelled ESTIMATED, or NOT DECIDED with the reason when a cross-check failed or the fit was stopped; `verify` rebuilds the likelihood from the record and the model and says REPRODUCED or DIFFERS (optionally refitting). 18 tests.
 
 - Local identifiability test (`fit_ident.py`): sensitivities of the expected observed values to the fitted parameters, initial values and reporting fractions, at the fitted values and at random points inside the bounds; says which combinations cannot be separated by the data design and names them; also runs before fitting. Labelled CHECKED NUMERICALLY (local and generic, not a proof; noise parameters not covered). 13 tests.

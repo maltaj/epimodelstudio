@@ -20,6 +20,7 @@ from . import cite as CITE
 from . import bundle as BUNDLE
 from . import latex as TX
 from . import literature as LIT
+from . import fit_report as FR_REPORT
 from .diagram import draw
 
 
@@ -181,11 +182,11 @@ class _Blocks:
 
 # which sections each presentation view shows. The analysis is identical in every view; only the presentation differs.
 VIEWS = {
-    "overview": ["title", "plain", "diagram", "params", "figures_main", "views_note", "glossary_plain"],
-    "epidemiology": ["title", "plain", "summary", "diagram", "params", "metrics", "figures_all", "sens", "checks", "cite", "glossary_plain"],
-    "mathematics": ["title", "summary", "equations", "wp", "dfe", "ngm", "local", "endemic", "bif", "sens", "crosscheck", "repro", "cite", "checks", "verif", "lit", "glossary_math"],
+    "overview": ["title", "plain", "fit_plain", "diagram", "params", "figures_main", "views_note", "glossary_plain"],
+    "epidemiology": ["title", "plain", "summary", "diagram", "params", "metrics", "fit", "figures_all", "sens", "checks", "cite", "glossary_plain"],
+    "mathematics": ["title", "summary", "equations", "wp", "dfe", "ngm", "local", "endemic", "bif", "sens", "fit", "crosscheck", "repro", "cite", "checks", "verif", "lit", "glossary_math"],
     "everything": ["title", "plain", "summary", "diagram", "params", "equations", "wp", "dfe", "ngm", "local", "endemic", "bif", "sens", "sim", "metrics",
-                   "crosscheck", "repro", "cite", "checks", "verif", "lit", "glossary_math"],
+                   "fit", "crosscheck", "repro", "cite", "checks", "verif", "lit", "glossary_math"],
 }
 VIEW_NAMES = {"overview": "Overview", "epidemiology": "Epidemiology", "mathematics": "Mathematics", "everything": "Everything"}
 
@@ -205,8 +206,14 @@ def build_blocks(m, r, figs, outdir):
     S.tag = "title"
     S.append(f"# {_md(m.name)}: analysis report\n")
     S.append("Each result is labelled `[DERIVED]` (derived symbolically), `[CHECKED NUMERICALLY]` or `[NOT DECIDED]`.\n")
+    fit = r.get("fit")
+    if fit:
+        S.append(FR_REPORT.NOTE + "\n")
     S.tag = "plain"
     S.append(PL.overview_markdown(m, r, badge))
+    if fit:
+        S.tag = "fit_plain"
+        S.append(FR_REPORT.plain_statement(fit))
     S.tag = "summary"
     S.append("## Summary\n")
     S.append("| Result | Finding | Status |\n|---|---|---|")
@@ -351,6 +358,9 @@ def build_blocks(m, r, figs, outdir):
             S.append("*Conditions:*\n" + "\n".join(f"- {c}" for c in x["conditions"]) + "\n")
         if x["checks"]:
             S.append("*Cross-check:*\n" + "\n".join(f"- {c['status']}: {c['name']}. {c['detail']}" for c in x["checks"]) + "\n")
+    if fit:
+        S.tag = "fit"
+        S += FR_REPORT.section_markdown(fit, badge, r.get("fit_fig"))
     S.tag = "crosscheck"
     S.append("## 10. Cross-checks\n")
     sim_t, sim_y = A.simulate(m, t_end=m.t_end * 10)
@@ -444,14 +454,26 @@ show('overview');
 </script></body></html>"""
 
 
-def run(m, outdir="out"):
+def run(m, outdir="out", fit=None):
+    """Analyse model `m` and write the report and bundle into `outdir`. With `fit` (a fit record, see fit_record.build) `m` must be the model
+    that was fitted: the analysis is made at the fitted values and the report gains the section "Fitting to data"."""
     os.makedirs(outdir, exist_ok=True)
+    if fit is not None:
+        m_fitted = m
+        m = FR_REPORT.apply_estimate(m, fit)
     draw(m, os.path.join(outdir, "diagram.png"))
     r = analyse(m)
+    if fit is not None:
+        r["fit"] = fit
     r["record"] = RP.run_record(m, r)
     RP.write_record(m, r, outdir, r["record"])
     open(os.path.join(outdir, "how_to_cite.txt"), "w", encoding="utf-8").write(CITE.how_to_cite_text(m, r["record"]))
     figs = simulate_figs(m, r, outdir)
+    if fit is not None:
+        try:
+            r["fit_fig"] = FR_REPORT.figure(m_fitted, fit, outdir)
+        except Exception:                                    # a missing picture must not stop the report; the section says nothing about it
+            r["fit_fig"] = None
     blocks = build_blocks(m, r, figs, outdir)
     text = _assemble(blocks, "everything")
     open(os.path.join(outdir, "report.md"), "w", encoding="utf-8").write(text)

@@ -74,7 +74,7 @@ def _row(source, key, name, ok, detail):
 
 
 def _limitations(n, profile, region, ident):
-    out = [f"The intervals come from the profile likelihood with a chi-square approximation, one quantity at a time, from {n} observation(s). "
+    out = [f"The intervals come from the profile likelihood with a chi-square approximation, one quantity at a time, from {n} observation{'' if n == 1 else 's'}. "
            "With few observations they can be somewhat too narrow; in the tool's own simulations about 91 to 99 % of intervals held the true value when 95 % was asked for.",
            "A fit says how well the model matches these data; it does not show that the model is correct or that the data are complete. Reporting delays and seasonality are not modelled."]
     if region is not None:
