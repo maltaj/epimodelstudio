@@ -16,6 +16,7 @@ BIFURCATION = dict(multistart=80, seed=1)
 LYAPUNOV_EVIDENCE = dict(samples=3000, trials=40, seed=0)
 DATA = dict(max_bytes=2_000_000, max_rows=5000, max_columns=60, max_series=8, max_name=80)      # limits on a data file imported for fitting
 FIT = dict(method="LSODA", rtol=1e-8, atol=1e-10, mean_floor=1e-12, regular_spacing_tol=0.15)      # simulation and likelihood used when fitting to data
+IDENT = dict(step=4e-3, tol=1e-5, n_points=10, z_low=0.1, z_high=0.9, edge=0.02, min_valid_points=3, consistency_tol=1e-2)      # local identifiability test of a fit (fit_ident)
 VALIDATION = dict(positivity_samples=200, seed=1, flux_sign_samples=30, flux_sign_seed=0)
 
 # outcome measures (growth rate, peak, total infections, herd-immunity threshold)

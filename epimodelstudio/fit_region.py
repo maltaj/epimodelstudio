@@ -25,7 +25,7 @@ from scipy.stats import chi2
 from . import analysis as A
 from .fit_opt import BIG, FitError
 
-TOL = 1e-4                    # bisection tolerance on the length of a chord, as a fraction of its box length
+TOL = 1e-4                    # bisection tolerance as a fraction of the chord length already found
 MAX_BACKOFF = 30
 
 
