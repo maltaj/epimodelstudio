@@ -45,7 +45,36 @@ def bibtex(m, rec):
             "}")
 
 
-def methods_paragraph(m, rec):
+_NOISE = {"poisson": "Poisson", "negbin": "negative binomial", "gaussian": "Gaussian", "normal": "Gaussian"}
+
+
+def fit_methods(fit):
+    """A methods paragraph for a fit, built only from what the fit record says was done (no actor)."""
+    spec, st, est = fit["spec"], fit["settings"], fit["estimate"]
+    series = spec.get("series", [])
+    names = ", ".join(x["name"] for x in series) or "the data"
+    noise = sorted({_NOISE.get(x.get("noise"), str(x.get("noise"))) for x in series})
+    fitted = [k for k in est]
+    lvl = fit.get("level") or 0.95
+    t = (f"The model was fitted to {fit['n_observations']} observations ({names}). Each series was linked to the model through an observation model with "
+         f"{' and '.join(noise)} noise and a reporting fraction. Quantities fitted: {', '.join(fitted)}. They were estimated by maximum likelihood, searching on "
+         f"log or logit scales from {st.get('n_starts', 'several')} Latin hypercube starting points (seed {st.get('seed')}) with the Nelder-Mead method. "
+         f"Intervals are {lvl * 100:g} % profile-likelihood intervals (Raue et al., 2009), one quantity at a time, using a chi-square approximation; a side that the data "
+         "do not bound is reported as not determined. ")
+    reg = fit.get("region")
+    if reg and reg.get("n_sets"):
+        t += (f"The uncertainty band and the range of R0 are the lowest and highest values over {reg['n_sets']} parameter sets sampled by hit-and-run "
+              f"from the joint {lvl * 100:g} % likelihood region; the band is not a prediction interval for the data. ")
+    if fit.get("identifiability"):
+        t += "A local sensitivity test was used to look for combinations of fitted quantities that the data cannot separate; it is not a proof of structural identifiability. "
+    n = len(fit["checks"]); bad = sum(1 for c in fit["checks"] if c["status"] == "FAIL")
+    t += (f"The fit is labelled {fit['label']} ({n - bad} of {n} checks on the fit passed). Reporting delays and seasonality were not modelled, and a fit shows how well "
+          f"the model matches these data, not that the model is correct. The data are identified by the SHA-256 hash {fit['hashes']['data'][:16]}... and the fit record by "
+          f"{fit['fit_record_sha256'][:16]}...; both are in the reproducibility bundle (fit_record.json).")
+    return t
+
+
+def methods_paragraph(m, rec, fit=None):
     """A neutral methods paragraph (no actor), built only from what the run record says was used."""
     st, e = rec["settings"], rec["environment"]
     sim, ver = st["simulation"], st["verification"]
@@ -66,10 +95,15 @@ def methods_paragraph(m, rec):
         f"The analysis ran on epimodelstudio {rec['engine']['version']} (Python {e['python']}, NumPy {e['numpy']}, SciPy {e['scipy']}, SymPy {e['sympy']}). "
         f"The exact model is identified by its SHA-256 hash {rec['model']['hash_sha256'][:16]}... and the analysis can be repeated from the "
         "reproducibility bundle with the command `python -m epimodelstudio reproduce` followed by the path of the unzipped folder."
+        + (" " + fit_methods(fit) + " The analysis above was made at the fitted values." if fit else "")
     )
 
 
-def how_to_cite_text(m, rec):
+RAUE_REF = ("Raue A, Kreutz C, Maiwald T, Bachmann J, Schilling M, Klingmüller U, Timmer J. Structural and practical identifiability analysis of partially "
+            "observed dynamical models by exploiting the profile likelihood. Bioinformatics. 2009;25(15):1923-1929.")
+
+
+def how_to_cite_text(m, rec, fit=None):
     """The content of how_to_cite.txt."""
     return "\n".join([
         "HOW TO CITE THIS ANALYSIS", "=" * 25, "",
@@ -78,7 +112,7 @@ def how_to_cite_text(m, rec):
         "The citation names the tool, its version and the exact model. It does not name an author or a publication; add those if your",
         "journal or institution requires them.", "",
         "Methods paragraph (edit to fit the paper)", "-----------------------------------------",
-        methods_paragraph(m, rec).replace("`", ""), "",
+        methods_paragraph(m, rec, fit).replace("`", ""), "",
         "References for the methods paragraph", "------------------------------------",
-        *REFS, "",
+        *REFS, *([RAUE_REF] if fit else []), "",
     ])

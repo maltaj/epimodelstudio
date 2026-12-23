@@ -381,7 +381,7 @@ def build_blocks(m, r, figs, outdir):
     S.append("Citation for this analysis (it names the tool, its version and the exact model):\n")
     S.append("> " + _md(CITE.citation(m, r["record"])) + "\n")
     S.append("Methods paragraph, to be edited to fit the paper:\n")
-    S.append("> " + _md(CITE.methods_paragraph(m, r["record"])) + "\n")
+    S.append("> " + _md(CITE.methods_paragraph(m, r["record"], r.get("fit"))) + "\n")
     S.append("The same text, with BibTeX and the references, is in `how_to_cite.txt` in the bundle.\n")
     S.tag = "checks"
     S.append("\n## Model checks\n")
@@ -408,7 +408,7 @@ def build_blocks(m, r, figs, outdir):
     S.tag = "views_note"
     S.append("\n---\n*This is the Overview: plain-language findings with their trust labels. The Epidemiology view adds the outcome measures and "
              "simulations; the Mathematics view adds the equations, derivations and proofs. All views rest on the same analysis.*\n")
-    used = PL.plain(m, r)["terms"]
+    used = PL.plain(m, r)["terms"] + (FR_REPORT.GLOSSARY_IDS if r.get("fit") else [])
     for tag, level in (("glossary_plain", "plain"), ("glossary_math", None)):     # Overview and Epidemiology: plain terms only
         S.tag = tag
         S.append("\n## Terms used in this report\n")
@@ -471,7 +471,7 @@ def run(m, outdir="out", fit=None):
     RP.write_record(m, r, outdir, r["record"])
     if fit is not None:
         RP.write_fit_files(m_fitted, fit, outdir)
-    open(os.path.join(outdir, "how_to_cite.txt"), "w", encoding="utf-8").write(CITE.how_to_cite_text(m, r["record"]))
+    open(os.path.join(outdir, "how_to_cite.txt"), "w", encoding="utf-8").write(CITE.how_to_cite_text(m, r["record"], fit))
     figs = simulate_figs(m, r, outdir)
     if fit is not None:
         try:

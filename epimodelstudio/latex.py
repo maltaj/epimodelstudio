@@ -184,7 +184,7 @@ def build_tex(m, r, figs):
             T.append(r"\noindent\textit{Cross-check:} " + " ".join({"pass": r"\textbf{pass}", "FAIL": r"\textbf{FAILED}", "skipped": "skipped"}[c["status"]] + ": " + esc_mixed(c["name"]) + ". " + esc_mixed(c["detail"]) for c in x["checks"]))
     if _fit:
         T.append(FRR.section_tex(_fit, tag, r.get("fit_fig")))
-    used = G.entries(PL.plain(m, r)["terms"])
+    used = G.entries(PL.plain(m, r)["terms"] + (FRR.GLOSSARY_IDS if _fit else []))
     T.append(r"\appendix\section{Terms used in this report}")
     T.append(r"Plain-language definitions of the terms this report relies on, with an example, the formal statement and a source for each.")
     T.append(r"\begin{description}" + "".join(
@@ -199,7 +199,7 @@ def build_tex(m, r, figs):
     T.append(r"\begin{itemize}" + "".join(r"\item \textbf{" + esc(k) + r":} " + _v(k, v) for k, v in RP.appendix_items(r["record"])) + r"\end{itemize}")
     T.append(r"\section{How to cite and methods text}")
     T.append(r"Citation for this analysis (it names the tool, its version and the exact model): " + esc(CITE.citation(m, r["record"])))
-    T.append(r"\par\medskip Methods paragraph, to be edited to fit the paper: " + esc(CITE.methods_paragraph(m, r["record"]).replace("`", "")))
+    T.append(r"\par\medskip Methods paragraph, to be edited to fit the paper: " + esc(CITE.methods_paragraph(m, r["record"], r.get("fit")).replace("`", "")))
     T.append(r"\par\medskip The same text, with BibTeX and the references, is in \texttt{how\_to\_cite.txt} in the bundle.")
     T.append(r"\section{Model checks}")
     if m.warnings or getattr(m, "dfe_notes", []):

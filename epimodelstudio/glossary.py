@@ -158,6 +158,20 @@ GLOSSARY = [
        "The disease-free point is substituted back into the equations and must give exactly zero change.",
        "Every report lists them with the number that passed, and a failure puts a warning first.",
        "Checks run at 12 random parameter sets with fixed seeds: equilibrium residual, R0 formula against the spectral radius, threshold sign, Hurwitz verdict against eigenvalues, Jacobian against finite differences.", TOOL),
+
+    # ---- fitting to data
+    _e("estimated", "ESTIMATED", "The label for values chosen so that the model matches a set of data, under a stated observation model.",
+       "A transmission rate fitted to 12 weekly counts is ESTIMATED at 0.40, with an interval; the label says how it was obtained, not that it is the true rate.",
+       "It says how well the model matches these data, not that the model is true or that the data are complete. If any check on the fit fails, or the fit was stopped before it finished, the label is NOT DECIDED instead.",
+       "A maximum-likelihood point estimate of the fitted quantities, with profile-likelihood intervals, where the checks listed in the fit record passed.", TOOL),
+    _e("profile_interval", "Profile-likelihood interval", "A range of values for one fitted quantity that the data do not rule out, found by fixing it and refitting the others.",
+       "If beta runs from 0.39 to 0.41 before the fit becomes clearly worse, that is its 95 % interval.",
+       "A side that the data do not bound is reported as not determined, with no number. With few observations the interval can be somewhat too narrow.",
+       "The set of values theta_i for which twice the drop of the profile log-likelihood from its maximum is below the chi-square quantile with one degree of freedom (3.84 for 95 %).", 'Raue et al. (2009), Structural and practical identifiability analysis of partially observed dynamical models by exploiting the profile likelihood, Bioinformatics 25(15), 1923-1929'),
+    _e("fit_band", "Uncertainty band", "The lowest and highest expected curve over parameter sets that the data still allow.",
+       "The shaded band around a fitted epidemic curve.",
+       "It is not a prediction interval for the data: many observed points can lie outside it, because it leaves out observation noise.",
+       "The pointwise minimum and maximum of the model's expected value over parameter sets sampled from the joint likelihood region.", TOOL),
 ]
 
 # which terms explain which kind of statement in the plain-language findings

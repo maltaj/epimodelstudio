@@ -34,5 +34,5 @@ def results_dict(m, r, pdf_ok=False):
                           rows=[dict(status=x["status"], name=x["name"], detail=x["detail"]) for x in rows]),
         warnings=list(m.warnings) + list(getattr(m, "dfe_notes", [])),
         pdf=bool(pdf_ok),
-        cite=dict(citation=CITE.citation(m, r["record"]), bibtex=CITE.bibtex(m, r["record"]), methods=CITE.methods_paragraph(m, r["record"]).replace("`", ""))
+        cite=dict(citation=CITE.citation(m, r["record"]), bibtex=CITE.bibtex(m, r["record"]), methods=CITE.methods_paragraph(m, r["record"], r.get("fit")).replace("`", ""))
         if r.get("record") else None)

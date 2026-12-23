@@ -285,7 +285,7 @@ def test_rate_labels_can_be_dragged_and_put_back(page):
 def test_glossary_tab_searches_and_expands(page):
     page.get_by_role("tab", name="Help").click(); page.get_by_role("button", name="Glossary").click()
     pw.expect(page.locator(".glossary .term").first).to_be_visible(timeout=15000)
-    assert page.locator(".glossary .term").count() == 28
+    assert page.locator(".glossary .term").count() == 31
     page.get_by_label("Search the glossary").fill("backward")
     pw.expect(page.locator(".glossary .term")).to_have_count(1)
     page.locator(".glossary .term h4 button").click()
