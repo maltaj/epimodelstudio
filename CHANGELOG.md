@@ -2,6 +2,8 @@
 
 ## Unreleased (branch fitting-v2)
 
+- Reproduction of a published fit (`validation/boarding_school_flu/`): the 1978 English boarding school influenza data fitted as in arXiv:2211.03421 (closed SIR, Gaussian with sigma 15, I0 fitted). The tool gives beta 0.002310, gamma 0.4579, I0 0.616 against the published 0.00231, 0.458, 0.614; all checks pass; the profile intervals are consistent with the published region as read. Data, script, job file and record are kept.
+
 - Glossary gains "Identifiability" (32 terms; added to the glossary section of a report made with a fit), with a "What is identifiability?" chip on the Identifiability tab. The entry says the test is local, not a proof, leaves out noise parameters, and that a clean result does not mean narrow intervals. `web/dist` rebuilt.
 
 - Final checks of the interface (step 9e): `web/dist` rebuilt; Help > Limits says how files with several groups or a column naming what each row measures are handled, and what is kept (the fit record and data go with a saved or exported project, the report and downloads do not, the autosaved draft holds the model only); the Data tab now says truthfully that the file is sent to the server to be read, which keeps nothing of it. Three Chrome tests (confirmation gate, file to labelled result to stale after a model change, exported project keeps the data and settings); old browser tests now select the project file input and count four side tabs. Full suite on the final tree apart from these last test edits: 1094 passed, 3 skipped; the two failures it showed were those outdated tests, fixed and re-run (60 browser and wording tests, 103 vitest, all pass).
