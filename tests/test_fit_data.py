@@ -249,3 +249,18 @@ def test_the_checksum_survives_a_round_trip_through_a_browser_that_writes_37_0_a
     d["series"][0]["values"][2] = 5.6                                                         # a real change is still caught
     with pytest.raises(D.DataError):
         D.Dataset.from_dict(d)
+
+
+def test_a_numeric_time_column_still_verifies_after_a_trip_through_a_browser():
+    """A browser writes 0.0 as 0 and 14.0 as 14; the record must still match its checksum (found when a project file with day numbers was imported)."""
+    import json
+    from epimodelstudio import fit_data as FD
+    ds = FD.load_csv("day,n\n0,\n1,3\n2,8\n", {"time": "day", "series": [{"column": "n", "name": "n", "quantity": "I"}]}, numeric_time_unit="day")
+    d = ds.to_dict()
+    assert isinstance(d["time"][0], float)
+    back = json.loads(json.dumps(d).replace("0.0", "0").replace("1.0", "1").replace("2.0", "2"))
+    assert FD.Dataset.from_dict(back).data_sha256 == ds.data_sha256
+    bad = json.loads(json.dumps(d)); bad["time"][1] = 1.5
+    import pytest
+    with pytest.raises(FD.DataError):
+        FD.Dataset.from_dict(bad)

@@ -1,0 +1,171 @@
+{
+ "format": "epimodel-project",
+ "version": 1,
+ "name": "School flu 1978 (example fit)",
+ "saved_at": "2026-12-24T00:00:00Z",
+ "doc": {
+  "schema": "epimodel-model/2",
+  "scope": "population",
+  "engine_version": "0.12.0rc3",
+  "hash": "62eb096acf2c93f8e296126c230f69d5d493fb44cac0217170310ba57f65c83a",
+  "model": {
+   "name": "SIR boarding school",
+   "compartments": [
+    "S",
+    "I",
+    "R"
+   ],
+   "parameters": {
+    "beta": {
+     "value": 1.76,
+     "unit": "1/day"
+    },
+    "gamma": {
+     "value": 0.46,
+     "unit": "1/day"
+    }
+   },
+   "flows": [
+    {
+     "src": "S",
+     "dst": "I",
+     "rate": "beta*S*I/N",
+     "infection": true,
+     "label": null
+    },
+    {
+     "src": "I",
+     "dst": "R",
+     "rate": "gamma*I",
+     "infection": false,
+     "label": null
+    }
+   ],
+   "infected": [
+    "I"
+   ],
+   "init": {
+    "S": 763.0,
+    "I": 0.6,
+    "R": 0.0
+   },
+   "t_end": 14.0,
+   "sweep": null,
+   "positions": null,
+   "time_unit": "day",
+   "population_unit": "people"
+  }
+ },
+ "layout": null,
+ "fit": {
+  "data": {
+   "format": "epimodel-data",
+   "version": 1,
+   "time": [
+    0.0,
+    1.0,
+    2.0,
+    3.0,
+    4.0,
+    5.0,
+    6.0,
+    7.0,
+    8.0,
+    9.0,
+    10.0,
+    11.0,
+    12.0,
+    13.0,
+    14.0
+   ],
+   "time_unit": "day",
+   "series": [
+    {
+     "column": "in_bed",
+     "name": "in_bed",
+     "quantity": "I",
+     "values": [
+      null,
+      3.0,
+      8.0,
+      28.0,
+      75.0,
+      221.0,
+      291.0,
+      255.0,
+      235.0,
+      190.0,
+      126.0,
+      70.0,
+      28.0,
+      12.0,
+      5.0
+     ]
+    }
+   ],
+   "source_sha256": "9105ccdab9bea4d9184a02ac1d364fe4ffbc4ff5d7ea12fb8d0a4edc09958870",
+   "data_sha256": "4a4c1ec60f741df3f7b5c364dd88e1a71cf3c263b10650bd2fc52776009bdd57",
+   "columns_dropped": 0,
+   "notes": [
+    "in_bed: 1 of 15 values are missing; they are skipped when fitting."
+   ],
+   "reading": {}
+  },
+  "mapping": {
+   "time": "day",
+   "series": [
+    {
+     "column": "in_bed",
+     "name": "in_bed",
+     "quantity": "I"
+    }
+   ]
+  },
+  "spec": {
+   "series": [
+    {
+     "name": "in_bed",
+     "noise": "gaussian",
+     "reporting_fraction": {
+      "value": 1,
+      "fit": false
+     },
+     "sigma": {
+      "value": 15,
+      "fit": false
+     },
+     "scale": "identity"
+    }
+   ]
+  },
+  "settings": {
+   "parameters": {
+    "beta": {
+     "min": 0.1,
+     "max": 8.0,
+     "start": 1.5
+    },
+    "gamma": {
+     "min": 0.05,
+     "max": 3.0,
+     "start": 0.5
+    }
+   },
+   "initial": {
+    "I": {
+     "min": 0.01,
+     "max": 50,
+     "start": 1.0
+    }
+   },
+   "n_starts": 12,
+   "seed": 1
+  },
+  "options": {
+   "profile": true,
+   "region": true,
+   "identifiability": true,
+   "time_budget_s": 900
+  }
+ }
+}

@@ -2,7 +2,9 @@
 
 ## Unreleased (branch fitting-v2)
 
-- Help > Limits gains a note on how to start the model earlier than the first date (a blank first row, or "When the epidemic began"). `web/dist` rebuilt. Not in rc2.
+- Candidate 0.12.0rc3: fixes a data checksum that failed after a trip through the browser when the time column is numbers (day 0, 1, 2 ...): a browser writes 0.0 as 0, so the stored record no longer matched and the preview refused it ("The data does not match its checksum"). Time numbers now count as the same number whichever way they are written; hashes of existing records are unchanged. Found by importing a ready-made example project. rc2 has this fault for numeric-time files that are read in the Data tab and then previewed again after a reload or import; dates in the time column were not affected. Also in rc3: the Help > Limits note below.
+
+- Help > Limits gains a note on how to start the model earlier than the first date (a blank first row, or "When the epidemic began"). `web/dist` rebuilt. Not in rc2; in rc3.
 
 - Candidate 0.12.0rc2: rc1 plus the sum of compartments, the fitted start date, the gradient-check fix and the identifiability change. Version set to 0.12.0rc2. Full suite: 1143 passed, 3 skipped.
 

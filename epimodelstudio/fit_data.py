@@ -341,6 +341,7 @@ def _plain(v):
 
 
 def _digest(time, time_unit, series, reading=None):
+    time = [float(t) if isinstance(t, (int, float)) and not isinstance(t, bool) else t for t in time]   # 0 and 0.0 are the same time: a browser writes 0.0 as 0
     body = dict(time=time, time_unit=time_unit, series=[dict(name=s["name"], quantity=s["quantity"], values=[_plain(v) for v in s["values"]]) for s in series])
     if reading:
         body["reading"] = reading                                                   # how a long file was read is part of what the data is
