@@ -264,3 +264,48 @@ def test_a_numeric_time_column_still_verifies_after_a_trip_through_a_browser():
     import pytest
     with pytest.raises(FD.DataError):
         FD.Dataset.from_dict(bad)
+
+
+# ---------------------------------------------------------------------------------------------- sum_over together with an indicator column
+IND = dict(column="indicator", value_column="value")
+SERIES2 = [dict(indicator="cases", quantity="new_infections"), dict(indicator="deaths", quantity="R")]
+
+
+def test_groups_are_summed_for_each_indicator_and_date():
+    ds = D.load_csv(LONG3, dict(time="date", indicator=IND, sum_over=dict(column="province", groups=["A", "B"]), series=SERIES2))
+    assert [s["name"] for s in ds.series] == ["cases", "deaths"]
+    assert ds.series[0]["values"] == [12.0, 15.0, 19.0] and ds.series[1]["values"] == [3.0, 1.0, 3.0]
+    assert ds.reading["sum_over"]["groups"] == ["A", "B"] and ds.reading["indicator"]["used"] == ["cases", "deaths"]
+    assert any("for each indicator and date" in n for n in ds.notes)
+    again = D.load_csv(LONG3, dict(time="date", indicator=IND, sum_over=dict(column="province", groups=["A", "B"]), series=SERIES2))
+    assert again.data_sha256 == ds.data_sha256
+    one = D.load_csv(LONG3, dict(time="date", indicator=IND, filter=dict(column="province", value="A"), series=SERIES2))
+    assert one.data_sha256 != ds.data_sha256                                       # a sum and a single group are not the same reading
+
+
+def test_the_summed_indicator_series_equals_summing_by_hand_per_indicator():
+    for name, want in (("cases", [12.0, 15.0, 19.0]), ("deaths", [3.0, 1.0, 3.0])):
+        by_filter = D.load_csv(LONG3, dict(time="date", series=[CASES], filter=dict(column="indicator", value=name), sum_over=dict(column="province", groups=["A", "B"])))
+        both = D.load_csv(LONG3, dict(time="date", indicator=IND, sum_over=dict(column="province", groups=["A", "B"]), series=[dict(indicator=name, quantity="R")]))
+        assert by_filter.series[0]["values"] == both.series[0]["values"] == want
+
+
+def test_a_missing_group_or_value_is_never_a_smaller_total_with_an_indicator():
+    gap = LONG3.replace("2020-03-09,B,deaths,0,x\n", "")
+    with pytest.raises(D.DataError, match=r"2020-03-09.*indicator 'deaths'.*no row for B"):
+        D.load_csv(gap, dict(time="date", indicator=IND, sum_over=dict(column="province", groups=["A", "B"]), series=SERIES2))
+    na = LONG3.replace("2020-03-09,B,deaths,0,x", "2020-03-09,B,deaths,NA,x")
+    ds = D.load_csv(na, dict(time="date", indicator=IND, sum_over=dict(column="province", groups=["A", "B"]), series=SERIES2))
+    assert ds.series[1]["values"] == [3.0, None, 3.0] and ds.series[0]["values"] == [12.0, 15.0, 19.0]
+
+
+def test_sum_with_an_indicator_still_needs_the_groups_confirmed_and_names_a_repeated_row():
+    with pytest.raises(D.DataError, match="you confirmed A"):
+        D.load_csv(LONG3, dict(time="date", indicator=IND, sum_over=dict(column="province", groups=["A"]), series=SERIES2))
+    dup = LONG3 + "2020-03-02,A,cases,99,x\n"
+    with pytest.raises(D.DataError, match=r"appears twice for group 'A' and indicator 'cases'"):
+        D.load_csv(dup, dict(time="date", indicator=IND, sum_over=dict(column="province", groups=["A", "B"]), series=SERIES2))
+    with pytest.raises(D.DataError, match="Did you mean 'deaths'"):
+        D.load_csv(LONG3, dict(time="date", indicator=IND, sum_over=dict(column="province", groups=["A", "B"]), series=[dict(indicator="death", quantity="R")]))
+    with pytest.raises(D.DataError, match="not by 'column'"):
+        D.load_csv(LONG3, dict(time="date", indicator=IND, sum_over=dict(column="province", groups=["A", "B"]), series=[CASES]))

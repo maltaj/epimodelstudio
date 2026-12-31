@@ -206,32 +206,60 @@ def _long(headers, rows, mapping):
             raise DataError(f"Sum: the groups in column {summ['column']!r} are {', '.join(found)}; you confirmed {', '.join(map(str, summ['groups'])) or 'none'}. "
                             "Confirm exactly the groups that are there, and remove any group that contains the others (such as a total).")
         used.add(summ["column"])
-        vcols = [col(s.get("column", s.get("indicator")), "Series") for s in ser] if not ind else None
-        by = {}
-        order = []
-        for r in rows:
-            by.setdefault(r[ti], {})[r[gi]] = r
-        for t in by:
-            miss = [g for g in found if g not in by[t]]
-            if miss:
-                raise DataError(f"Sum: the date {t!r} has no row for {', '.join(miss)}. A total over a changing set of groups is not a total; "
-                                "add the rows (with a value or NA) or filter to one group.")
         if ind:
-            raise DataError("'sum_over' together with 'indicator' is not supported yet: sum first, or filter to one group.")
-        new = []
-        for t in by:
-            r0 = list(next(iter(by[t].values())))
-            for j in vcols:
-                vals = [_number(by[t][g][j], f"Date {t!r}, group {g!r}, column {headers[j]!r}") for g in found]
-                if any(v is None for v in vals):
-                    r0[j] = ""
-                else:
-                    tot = sum(vals)
-                    r0[j] = repr(int(tot)) if tot == int(tot) else repr(tot)
-            new.append(r0)
-        rows = new
-        reading["sum_over"] = dict(column=summ["column"], groups=found, rows_summed=reading["rows_after_filter"])
-        notes.append(f"Summed over {len(found)} groups of {summ['column']!r}; a date with a missing value in any group has a missing total.")
+            if not isinstance(ind, dict) or set(ind) != {"column", "value_column"}:
+                raise DataError("'indicator' must look like {\"column\": \"indicator\", \"value_column\": \"value\"}.")
+            ii, vi = col(ind["column"], "Indicator column"), col(ind["value_column"], "Value column")
+            by_ti = {}                                                                  # (date, indicator) -> {group: value text}
+            order_t, order_i = [], []
+            for r in rows:
+                key = (r[ti], r[ii])
+                if r[gi] in by_ti.setdefault(key, {}):
+                    raise DataError(f"The date {r[ti]!r} appears twice for group {r[gi]!r} and indicator {r[ii]!r}. Add a filter for the column that tells these rows apart.")
+                by_ti[key][r[gi]] = r[vi]
+                if r[ti] not in order_t:
+                    order_t.append(r[ti])
+                if r[ii] not in order_i:
+                    order_i.append(r[ii])
+            long_rows = []
+            for (t, nm), grp in by_ti.items():
+                miss = [g for g in found if g not in grp]
+                if miss:
+                    raise DataError(f"Sum: the date {t!r} for indicator {nm!r} has no row for {', '.join(miss)}. A total over a changing set of groups is not a total; "
+                                    "add the rows (with a value or NA) or filter to one group.")
+                vals = [_number(grp[g], f"Date {t!r}, group {g!r}, indicator {nm!r}") for g in found]
+                tot = None if any(v is None for v in vals) else sum(vals)
+                long_rows.append([t, nm, "" if tot is None else (repr(int(tot)) if tot == int(tot) else repr(tot))])
+            rows = long_rows
+            headers = [tname, ind["column"], ind["value_column"]]
+            ti = 0
+            reading["sum_over"] = dict(column=summ["column"], groups=found, rows_summed=reading["rows_after_filter"])
+            notes.append(f"Summed over {len(found)} groups of {summ['column']!r} for each indicator and date; a missing value in any group makes that total missing.")
+            summ = None
+        else:
+            vcols = [col(s.get("column", s.get("indicator")), "Series") for s in ser]
+            by = {}
+            for r in rows:
+                by.setdefault(r[ti], {})[r[gi]] = r
+            for t in by:
+                miss = [g for g in found if g not in by[t]]
+                if miss:
+                    raise DataError(f"Sum: the date {t!r} has no row for {', '.join(miss)}. A total over a changing set of groups is not a total; "
+                                    "add the rows (with a value or NA) or filter to one group.")
+            new = []
+            for t in by:
+                r0 = list(next(iter(by[t].values())))
+                for j in vcols:
+                    vals = [_number(by[t][g][j], f"Date {t!r}, group {g!r}, column {headers[j]!r}") for g in found]
+                    if any(v is None for v in vals):
+                        r0[j] = ""
+                    else:
+                        tot = sum(vals)
+                        r0[j] = repr(int(tot)) if tot == int(tot) else repr(tot)
+                new.append(r0)
+            rows = new
+            reading["sum_over"] = dict(column=summ["column"], groups=found, rows_summed=reading["rows_after_filter"])
+            notes.append(f"Summed over {len(found)} groups of {summ['column']!r}; a date with a missing value in any group has a missing total.")
     if ind:
         if not isinstance(ind, dict) or set(ind) != {"column", "value_column"}:
             raise DataError("'indicator' must look like {\"column\": \"indicator\", \"value_column\": \"value\"}.")
