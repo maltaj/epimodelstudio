@@ -166,6 +166,22 @@ export function estimateRows(record) {
   return rows;
 }
 
+/** One sentence per fitted rate, per day, with the interval when one was found and the mean time for a per-person leaving rate. */
+export function rateLines(record) {
+  const lvl = Math.round(((record && record.level) || 0.95) * 100);
+  return ((record && record.rates) || []).map((r) => {
+    let s = `${r.key} = ${fmt(r.per_day)} per day`;
+    if (r.model_time_unit !== "day") s += ` (${fmt(r.estimate)} per ${r.model_time_unit}, the model's own unit)`;
+    if (r.lower_per_day != null) s += `, ${lvl} % interval ${fmt(r.lower_per_day)} to ${fmt(r.upper_per_day)}`;
+    else if (r.interval_open) s += ", interval not determined by these data on at least one side";
+    if (r.mean_days != null) {
+      s += `; mean time before leaving ${r.leaves} by this route ${fmt(r.mean_days)} days`;
+      if (r.mean_days_lower != null) s += ` (${fmt(r.mean_days_lower)} to ${fmt(r.mean_days_upper)})`;
+    }
+    return s + ".";
+  });
+}
+
 /** The range of R0 over the sampled sets, or null. It is a range over sets inside the likelihood region, not a profile interval. */
 export function r0Text(record) {
   const r = record && record.region && record.region.r0;

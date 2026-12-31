@@ -72,6 +72,27 @@ def interval_rows(rec):
     return rows
 
 
+def rate_lines(rec):
+    """One sentence per fitted rate, stated per day (and per the model's own time unit when that is not the day), with the interval where one was
+    found and, for a per-person leaving rate, the mean time in the compartment in days."""
+    lvl = rec.get("level")
+    out = []
+    for r in rec.get("rates") or []:
+        s = f"{r['key']} = {_fmt(r['per_day'])} per day"
+        if r["model_time_unit"] != "day":
+            s += f" ({_fmt(r['estimate'])} per {r['model_time_unit']}, the model's own unit)"
+        if r.get("lower_per_day") is not None:
+            s += f", {lvl * 100:g} % interval {_fmt(r['lower_per_day'])} to {_fmt(r['upper_per_day'])}"
+        elif r.get("interval_open"):
+            s += ", interval not determined by these data on at least one side"
+        if r.get("mean_days") is not None:
+            s += f"; mean time before leaving {r['leaves']} by this route {_fmt(r['mean_days'])} days"
+            if r.get("mean_days_lower") is not None:
+                s += f" ({_fmt(r['mean_days_lower'])} to {_fmt(r['mean_days_upper'])})"
+        out.append(s + ".")
+    return out
+
+
 def r0_profile(rec):
     """The finished profile interval for R0 in the record, or None."""
     r0 = (rec.get("profile") or {}).get("r0")
@@ -147,6 +168,10 @@ def section_markdown(rec, badge, fig=None):
     out += [f"| {_md(a)} | {b} | {c} | {_md(d)} |" for a, b, c, d in interval_rows(rec)]
     out.append("")
     out += [f"- {_md(s)}" for s in rec["sentences"]]
+    rl = rate_lines(rec)
+    if rl:
+        out.append("\n### Fitted rates per day\n")
+        out += [f"- {_md(x)}" for x in rl]
     reg = rec.get("region")
     if reg:
         out.append("\n### Uncertainty band and R0\n")
@@ -213,6 +238,10 @@ def section_tex(rec, tag, fig=None):
     o.append(r"\begin{table}[H]\centering\small\begin{tabular}{@{}llll@{}}\toprule Quantity & Estimate & " + head + r" & Status\\\midrule " +
              r"\\ ".join(" & ".join(t(x) for x in row) for row in interval_rows(rec)) + r"\\\bottomrule\end{tabular}\end{table}")
     o.append(r"\begin{itemize}" + "".join(r"\item " + t(x) for x in rec["sentences"]) + r"\end{itemize}")
+    rl = rate_lines(rec)
+    if rl:
+        o.append(r"\subsection*{Fitted rates per day}")
+        o.append(r"\begin{itemize}" + "".join(r"\item " + t(x) for x in rl) + r"\end{itemize}")
     reg = rec.get("region")
     if reg:
         o.append(r"\subsection*{Uncertainty band and $R_0$}")

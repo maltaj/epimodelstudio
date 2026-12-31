@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { api } from "../api.js";
 import { Files } from "./Findings.jsx";
-import { checkSummary, estimateRows, identSummary, r0Text, stoppedStages } from "../fitting.js";
+import { checkSummary, estimateRows, identSummary, r0Text, rateLines, stoppedStages } from "../fitting.js";
 
 const Term = ({ id, onTerm, children }) => <>{children}{onTerm && id && <> <button className="chip" onClick={() => onTerm(id)} aria-label={`What does ${id.replace("_", " ")} mean?`}>?</button></>}</>;
 
@@ -35,6 +35,7 @@ export default function FitResults({ record, stale, run, onTerm }) {
             <tbody>{rows.map((r) => <tr key={r.key}><td>{r.name}</td><td>{r.estimate}{r.atBound ? " (at a bound)" : ""}</td><td className={r.open ? "open" : ""}>{r.interval}</td></tr>)}</tbody>
           </table>
           <p className="hint">{record.n_observations} observations. Log-likelihood {Number(record.loglik).toFixed(2)}. Intervals are approximate (profile likelihood, chi-square).</p>
+          {rateLines(record).length > 0 && <details open><summary>Fitted rates per day</summary><ul>{rateLines(record).map((x, i) => <li key={i}>{x}</li>)}</ul></details>}
           {r0 && <p>{r0}</p>}
           {live && <a href={urlOf(live.id, "fit.png")} target="_blank" rel="noreferrer"><img className="fitfig" alt="Data, expected curve and band" src={urlOf(live.id, "fit.png")} /></a>}
           {!live && <p className="hint">The figure, the full report and the downloads are kept by the server for a limited time. Fit again to get them.</p>}

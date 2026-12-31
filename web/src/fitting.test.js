@@ -107,7 +107,7 @@ describe("small things", () => {
   });
 });
 
-import { checkSummary, estimateRows, identSummary, intervalText, quantityName, r0Text, stoppedStages } from "./fitting.js";
+import { checkSummary, estimateRows, identSummary, intervalText, quantityName, r0Text, rateLines, stoppedStages } from "./fitting.js";
 describe("showing a fit", () => {
   const iv = { lower: 0.39, upper: 0.41, lower_open: false, upper_open: false };
   it("writes an interval, and never writes a number for an open side", () => {
@@ -140,6 +140,13 @@ describe("showing a fit", () => {
     expect(estimateRows({ ...base, profile: { r0: { available: false, reason: "x" } } }).length).toBe(1);
     expect(estimateRows({ ...base, profile: { r0: { available: true, complete: false } } }).length).toBe(1);
     expect(estimateRows(base).length).toBe(1);
+  });
+  it("writes each rate per day, with the model's own unit when it is not the day, and a mean time for a leaving rate", () => {
+    const base = { key: "gamma", model_time_unit: "day", estimate: 0.4579, per_day: 0.4579, lower_per_day: 0.4293, upper_per_day: 0.4894, interval_open: false, has_interval: true, leaves: "I", mean_days: 2.184, mean_days_lower: 2.043, mean_days_upper: 2.329 };
+    expect(rateLines({ level: 0.95, rates: [base] })[0]).toBe("gamma = 0.4579 per day, 95 % interval 0.4293 to 0.4894; mean time before leaving I by this route 2.184 days (2.043 to 2.329).");
+    expect(rateLines({ level: 0.95, rates: [{ key: "beta", model_time_unit: "week", estimate: 7, per_day: 1, lower_per_day: null, upper_per_day: null, interval_open: true }] })[0])
+      .toBe("beta = 1 per day (7 per week, the model's own unit), interval not determined by these data on at least one side.");
+    expect(rateLines({})).toEqual([]);
   });
   it("states the R0 range as a range over sets, or nothing", () => {
     expect(r0Text({ region: { r0: { available: true, estimate: 2, lower: 1.9, upper: 2.1, n_sets: 11, level: 0.95 } } })).toMatch(/over 11 parameter sets inside the 95 % region it ranges from 1.9 to 2.1/);

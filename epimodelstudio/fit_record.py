@@ -73,6 +73,39 @@ def _row(source, key, name, ok, detail):
     return dict(source=source, key=key, name=name, status="pass" if ok else "FAIL", detail=detail)
 
 
+def rates_per_day(model, estimate, intervals):
+    """Each fitted model parameter whose declared unit has time to the power -1 (a rate: 1/day, 1/(person*day), 1/week ...), stated per day. Rows have the
+    value per model time unit and per day (estimate, and the interval ends where one was found) and, for a rate that is only a per-person leaving rate of one compartment (a flow written rate*X out of X), the mean time 1/rate in days:
+    1/gamma is the mean infectious period for a recovery rate. A rate such as a transmission rate gets no mean time. The interval of a mean time is the reciprocal of the interval of the rate.
+    Nothing is returned when the model has no declared time unit or the parameter no declared unit."""
+    from .units import parse_unit, TIME_UNITS, UnitError
+    if model.time_unit not in TIME_UNITS:
+        return []
+    per_day = TIME_UNITS["day"] / TIME_UNITS[model.time_unit]                      # model-unit rate -> rate per day
+    out = []
+    for k, est in estimate.items():
+        unit = (model.param_info.get(k) or {}).get("unit")
+        if k not in model.parameters or not unit:
+            continue
+        try:
+            t_exp, p_exp, _ = parse_unit(unit, model.time_unit)
+        except UnitError:
+            continue
+        if t_exp != -1:
+            continue
+        iv = intervals.get(k) or {}
+        found = iv and not (iv.get("lower_open") or iv.get("upper_open"))
+        row = dict(key=k, unit=unit, model_time_unit=model.time_unit, estimate=est, per_day=est * per_day,
+                   lower_per_day=iv["lower"] * per_day if found else None, upper_per_day=iv["upper"] * per_day if found else None,
+                   interval_open=bool(iv) and not found, has_interval=bool(iv))
+        leaves = [f.src for f in model.flows if f.src and "".join(str(f.rate).split()) in (f"{k}*{f.src}", f"{f.src}*{k}")]
+        if p_exp == 0 and est > 0 and len(leaves) == 1:
+            row.update(leaves=leaves[0], mean_days=1.0 / (est * per_day), mean_days_lower=1.0 / (iv["upper"] * per_day) if found and iv["upper"] > 0 else None,
+                       mean_days_upper=1.0 / (iv["lower"] * per_day) if found and iv["lower"] > 0 else None)
+        out.append(row)
+    return out
+
+
 def _limitations(n, profile, region, ident):
     out = [f"The intervals come from the profile likelihood with a chi-square approximation, one quantity at a time, from {n} observation{'' if n == 1 else 's'}. "
            "With few observations they can be somewhat too narrow; in the tool's own simulations about 91 to 99 % of intervals held the true value when 95 % was asked for.",
@@ -158,7 +191,7 @@ def build(fit, profile=None, region=None, ident=None, compare=None, bands=True, 
         region=region.to_dict(bands=bands, r0=r0) if region is not None else None,
         identifiability=ident.to_dict() if ident is not None else None, comparison=_clean(compare) if compare is not None else None,
         intervals=_clean({k: {f: v[f] for f in ("estimate", "lower", "upper", "lower_status", "upper_status", "lower_open", "upper_open")} for k, v in intervals.items()}),
-        level=level, sentences=_sentences(estimate, intervals, level, n) if level else _sentences(estimate, {}, None, n),
+        rates=rates_per_day(ll.model, estimate, intervals), level=level, sentences=_sentences(estimate, intervals, level, n) if level else _sentences(estimate, {}, None, n),
         limitations=_limitations(n, profile, region, ident) + _stopped_notes(stopped, region), checks=checks)
     rec = _clean(rec)
     rec["fit_record_sha256"] = record_sha256(rec)
