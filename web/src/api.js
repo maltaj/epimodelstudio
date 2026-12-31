@@ -59,6 +59,7 @@ export const api = {
   /** What a fit would do, checked without running it: how the data are read, the quantities that can be fitted, the time budget. */
   fitPreview: (job, signal) => post("/api/fits/preview", job, signal),
   fitSubmit: (job) => post("/api/fits", job),
+  fitRestore: (model, record) => post("/api/fits/restore", { model, record }),
   fit: (id) => call(`/api/fits/${id}`),
   fitRemove: (id) => call(`/api/fits/${id}`, { method: "DELETE" }),
   fitFileUrl: (id, name) => `${BASE}/api/fits/${id}/files/${name}`,

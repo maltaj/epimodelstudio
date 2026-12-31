@@ -183,6 +183,21 @@ export function useFitRun(pollMs = 2000) {
     }
   }, [poll]);
 
+  /** Rebuild the figure, report and downloads of a saved fit (the server checks the record and does not fit again). `model` is the model document the fit was made on. */
+  const restore = useCallback(async (model, record) => {
+    clearTimeout(timer.current);
+    const g = ++gen.current;
+    setRun({ phase: "submitting", id: null, job: null, error: null, record: null });
+    try {
+      const r = await api.fitRestore(model, record);
+      if (!alive.current || g !== gen.current) { api.fitRemove(r.id).catch(() => {}); return; }
+      remember(r.id);
+      poll(r.id, g);
+    } catch (e) {
+      if (alive.current && g === gen.current) setRun({ phase: "failed", id: null, job: null, error: e.message, record: null });
+    }
+  }, [poll]);
+
   const cancel = useCallback(async () => {
     clearTimeout(timer.current);
     gen.current += 1;
@@ -193,5 +208,5 @@ export function useFitRun(pollMs = 2000) {
   }, [run.id]);
 
   const reset = useCallback(() => { clearTimeout(timer.current); gen.current += 1; remember(null); setRun({ phase: "idle", id: null, job: null, error: null, record: null }); }, []);
-  return { run, start, cancel, reset };
+  return { run, start, restore, cancel, reset };
 }

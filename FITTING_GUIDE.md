@@ -34,10 +34,9 @@ The result carries a fourth label, **ESTIMATED**. It means: these values were es
 - Rates that change with time (seasonal or controlled): not supported.
 - Caveat on the fitted start date (the time at which the epidemic began), which can be set in the Data tab (section 5, "When the epidemic began") or in a job file (`origin` in the observation spec). Fitting it together with the initial number infected gives a very flat region, because the two trade off in early growth: fit one and fix the other. Without it, the first data date is time zero, and you can fix an earlier start with a blank first row.
 - Reporting delays, age groups, several regions fitted together with shared parameters, stochastic models.
-- A band that includes the noise of the observations (the band is for the expected curve).
-- A profile interval for R0 itself (the range of R0 is over sampled parameter sets).
+- The lighter band ("where new data could fall") adds the noise of the observations but is approximate and has no guaranteed coverage. The R0 interval in the Estimates table is a profile interval, available when R0 has a numeric form and one fitted quantity moves it one way.
 - Intervals are approximate (a chi-square approximation). In simulated tests they covered the truth 94 to 99 % of the time for most quantities and about 91 % for the reporting fraction and for rates with small counts, with about 12 observations. The report states the number of observations.
-- The figure, the report and the downloads exist only while the program holds the job. A saved project keeps the fit record, not the report.
+- The figure, the report and the downloads are kept by the server for a limited time. A saved project keeps the fit record (with the data); after reopening it, use "Rebuild them from this saved fit" to get the figure, report and downloads back. The program checks the record against the model and its data first and does not fit again; a record that was edited, or a model that has changed, is refused.
 
 ## Two published fits to try first
 `validation/boarding_school_flu/` and `validation/ebola_althaus_2014/` hold data, the job file and a README each. Their estimates agree with the published tables. Run one before your own data to see what a normal result looks like.

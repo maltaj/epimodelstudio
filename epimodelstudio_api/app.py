@@ -256,6 +256,20 @@ def create_app(cfg=None):
             return err(429, str(e))
         return JSONResponse(status_code=202, content=dict(id=jid, status="queued", budget_s=budget, hash=m.hash))
 
+    @app.post("/api/fits/restore")
+    async def fit_restore(request: Request):
+        """Rebuild the figure, report and downloads of a fit from its saved record, without fitting again (the record is checked on the server)."""
+        body = await read_json(request, cfg.max_data_body_bytes)
+        if not isinstance(body, dict) or "model" not in body or not isinstance(body.get("record"), dict):
+            raise HTTPException(422, "Rebuilding a fit needs the model and the saved fit record.")
+        m = build_model(body["model"], cfg)
+        doc = dict(model=repro.model_to_doc(m), restore=body["record"])
+        try:
+            jid, _ = store.submit(doc, None, m.name, m.hash, client_ip(request, cfg), kind="fit", budget_s=600.0)
+        except Full as e:
+            return err(429, str(e))
+        return JSONResponse(status_code=202, content=dict(id=jid, status="queued", budget_s=600.0, hash=m.hash))
+
     def _fit(jid):
         pub = _job(jid)
         if pub.get("kind") != "fit":

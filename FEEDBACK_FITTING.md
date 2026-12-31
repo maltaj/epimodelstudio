@@ -58,8 +58,6 @@ One block for each problem.
    - Rates that change with time (seasonal, interventions): ____
    - Reporting delay: ____
    - Several regions fitted together: ____
-   - A band that includes observation noise: ____
-   - A profile interval for R0: ____
    - Bayesian fitting: ____
    - Something else: ____ ______
 3. Would you use this for your own work? Would you cite a result from it? Why or why not? ______

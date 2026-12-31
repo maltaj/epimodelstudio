@@ -899,3 +899,38 @@ def test_an_exported_project_keeps_the_data_and_the_fit_settings(page, tmp_path)
     pw.expect(page.locator(".datatab")).to_contain_text("This project already holds data: cases, 8 rows", timeout=15000)
     page.get_by_role("tab", name="Model").click()
     pw.expect(page.get_by_label("Fit beta to the data")).to_be_checked()
+
+
+def test_a_saved_project_gets_its_report_and_downloads_back_without_fitting_again(page, tmp_path):
+    read_data(page, tmp_path)
+    page.get_by_role("button", name="The first day of the period").click()
+    page.wait_for_selector("text=This is how my data should be read", timeout=15000)
+    page.get_by_label("This is how my data should be read.").check()
+    page.get_by_label("Intervals for each estimate (profile likelihood)").uncheck()
+    page.get_by_label("A band around the fitted curve, and the range of R0").uncheck()
+    page.get_by_label("Check whether the data can separate the fitted quantities").uncheck()
+    page.get_by_role("tab", name="Model").click()
+    page.get_by_label("Fit beta to the data").check()
+    page.get_by_role("tab", name="Data").click()
+    page.get_by_label("Time allowed in minutes").fill("1")
+    page.get_by_role("button", name="Fit the model to the data").click()
+    page.wait_for_selector(".fitresults", timeout=240000)
+    pw.expect(page.get_by_role("tab", name="Files")).to_be_visible(timeout=60000)
+    estimate_before = page.inner_text(".fitresults")
+    open_file_menu(page)
+    with page.expect_download() as d:
+        page.get_by_role("button", name="Export project").click()
+    out = tmp_path / "p.json"; d.value.save_as(str(out))
+    assert json.loads(out.read_text())["fit"]["record"]["estimate"]
+    page.evaluate("sessionStorage.clear()")
+    page.reload(); page.wait_for_selector(".react-flow__node")
+    open_file_menu(page)
+    page.accept_next = True
+    page.set_input_files("input[type=file][accept*='json']", str(out))
+    pw.expect(page.locator(".fitresults")).to_be_visible(timeout=15000)
+    assert page.get_by_role("tab", name="Files").count() == 0                           # no report yet: the server no longer holds the fit
+    page.get_by_role("button", name="Rebuild them from this saved fit").click()
+    pw.expect(page.get_by_role("tab", name="Files")).to_be_visible(timeout=120000)
+    page.get_by_role("tab", name="Fit").click()
+    pw.expect(page.locator(".fitfig")).to_be_visible(timeout=15000)
+    assert "beta" in page.inner_text(".fitresults")

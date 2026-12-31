@@ -140,9 +140,37 @@ class Progress:
         self.done_weight += WEIGHT[stage]
 
 
+def restore_job(doc, outdir, progress=None):
+    """Rebuild the figure, the report and the bundle of a fit from its SAVED record, without fitting again. `doc` holds `model` (the model that was fitted,
+    as a model document) and `restore` (the fit record). The record is checked first: its schema and its own hash, that the model is the one that was
+    fitted, that the embedded data match their checksum, and that the log-likelihood at the recorded values is the recorded one. A record that fails any
+    of these is refused with the reason, never shown. Returns the record."""
+    from . import fit_record as FRC, report as R
+    rec = doc.get("restore")
+    if not isinstance(rec, dict) or "hashes" not in rec or "estimate" not in rec:
+        raise JobError("This is not a saved fit record.")
+    try:
+        model = repro.model_from_doc(doc["model"])
+        v = FRC.verify(rec, model)
+    except (ValueError, KeyError, TypeError) as e:
+        raise JobError(f"The saved fit could not be checked ({e}).") from None
+    if v["status"] != "REPRODUCED":
+        bad = "; ".join(r["name"] for r in v["rows"] if r["status"] != "pass")
+        raise JobError(f"The saved fit does not match this model and its own data, so it is not shown again ({bad}). Fit again.")
+    os.makedirs(outdir, exist_ok=True)
+    P = Progress(outdir, ["report"], 0)
+    if progress:
+        progress(P.update("report", 0.0, "Rebuilding the report from the saved fit (no new fit)"))
+    R.run(model, outdir, fit=rec)
+    P.update("report", 1.0, "Done")
+    return rec
+
+
 def run_job(doc, outdir, max_budget_s=None, progress=None, cancel=None):
     """Run the whole job and write everything into `outdir` (fit_record.json, model_before_fit.json, the report files, results.json, the bundle).
     Returns the fit record. `progress(rec)` is called with each progress record; `cancel()` returning True stops the work (the record then says it was stopped)."""
+    if isinstance(doc, dict) and "restore" in doc:
+        return restore_job(doc, outdir, progress)
     from . import report as R
     model, ds, ll, settings, opts = parse_job(doc, max_budget_s)
     os.makedirs(outdir, exist_ok=True)

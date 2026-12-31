@@ -167,3 +167,49 @@ def test_a_fit_that_overruns_its_budget_is_stopped_with_a_message(tmp_path, monk
         assert r["status"] == "timeout" and "did not finish within 3 seconds" in r["error"] and r["error"].startswith("The fit")
     finally:
         app.state.store.shutdown()
+
+
+# ---------------------------------------------------------------- rebuilding a saved fit (no refit)
+def test_a_saved_fit_is_rebuilt_into_a_report_without_fitting_again(client):
+    jid = client.post("/api/fits", json=body()).json()["id"]
+    assert wait(client, jid)["status"] == "done"
+    rec = client.get(f"/api/fits/{jid}/files/fit_record.json").json()
+    before = client.get(f"/api/fits/{jid}/files/model_before_fit.json").json()
+    client.delete(f"/api/fits/{jid}")                                                # the server has forgotten the fit
+    r = client.post("/api/fits/restore", json=dict(model=before, record=rec))
+    assert r.status_code == 202, r.text
+    rid = r.json()["id"]
+    done = wait(client, rid)
+    assert done["status"] == "done", done
+    again = client.get(f"/api/fits/{rid}/files/fit_record.json").json()
+    assert again["fit_record_sha256"] == rec["fit_record_sha256"] and again["estimate"] == rec["estimate"] and again["label"] == rec["label"]
+    assert client.get(f"/api/fits/{rid}/files/report.html").status_code == 200 and client.get(f"/api/fits/{rid}/files/fit.png").status_code == 200
+    assert client.get(f"/api/fits/{rid}/files/reproducibility_bundle.zip").status_code == 200
+
+
+@pytest.mark.parametrize("edit, why", [
+    (lambda rec: rec.update(estimate={k: v * 1.01 for k, v in rec["estimate"].items()}), "hash"),
+    (lambda rec: rec.update(loglik=rec["loglik"] + 5.0), "hash"),
+    (lambda rec: rec["data"]["series"][0]["values"].__setitem__(0, 999), "data"),
+])
+def test_a_saved_fit_that_was_edited_is_refused_and_not_shown(client, edit, why):
+    jid = client.post("/api/fits", json=body()).json()["id"]
+    assert wait(client, jid)["status"] == "done"
+    rec = client.get(f"/api/fits/{jid}/files/fit_record.json").json()
+    before = client.get(f"/api/fits/{jid}/files/model_before_fit.json").json()
+    edit(rec)
+    rid = client.post("/api/fits/restore", json=dict(model=before, record=rec)).json()["id"]
+    done = wait(client, rid)
+    assert done["status"] == "failed" and "does not match" in (done["error"] or "")
+
+
+def test_a_saved_fit_for_another_model_is_refused_and_a_bad_request_is_explained(client):
+    jid = client.post("/api/fits", json=body()).json()["id"]
+    assert wait(client, jid)["status"] == "done"
+    rec = client.get(f"/api/fits/{jid}/files/fit_record.json").json()
+    other = repro.model_to_doc(T.sir_model(I0=11.0))
+    rid = client.post("/api/fits/restore", json=dict(model=other, record=rec)).json()["id"]
+    done = wait(client, rid)
+    assert done["status"] == "failed" and "does not match" in (done["error"] or "")
+    assert client.post("/api/fits/restore", json=dict(model=other)).status_code == 422
+    assert client.post("/api/fits/restore", json=dict(record=rec)).status_code == 422

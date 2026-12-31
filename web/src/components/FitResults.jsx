@@ -6,7 +6,7 @@ import { checkSummary, estimateRows, identSummary, r0Text, rateLines, stoppedSta
 const Term = ({ id, onTerm, children }) => <>{children}{onTerm && id && <> <button className="chip" onClick={() => onTerm(id)} aria-label={`What does ${id.replace("_", " ")} mean?`}>?</button></>}</>;
 
 /** The result of a fit, read from the saved fit record (so it is there after a reload). The figure, the full report and the downloads exist only while the server still holds the fit. */
-export default function FitResults({ record, stale, run, onTerm }) {
+export default function FitResults({ record, stale, run, onRebuild, onTerm }) {
   const [tab, setTab] = useState("fit");
   if (!record) return null;
   const live = run && run.phase === "done" && run.id && run.job ? run : null;
@@ -38,7 +38,13 @@ export default function FitResults({ record, stale, run, onTerm }) {
           {rateLines(record).length > 0 && <details open><summary>Fitted rates per day</summary><ul>{rateLines(record).map((x, i) => <li key={i}>{x}</li>)}</ul></details>}
           {r0 && <p>{r0}</p>}
           {live && <a href={urlOf(live.id, "fit.png")} target="_blank" rel="noreferrer"><img className="fitfig" alt="Data, expected curve and band" src={urlOf(live.id, "fit.png")} /></a>}
-          {!live && <p className="hint">The figure, the full report and the downloads are kept by the server for a limited time. Fit again to get them.</p>}
+          {!live && (
+            <p className="hint">The figure, the full report and the downloads are kept by the server for a limited time.{" "}
+              {onRebuild && !(run && ["submitting", "queued", "running"].includes(run.phase))
+                ? <><button onClick={onRebuild}>Rebuild them from this saved fit</button> (the server checks the saved fit against the model and its data; nothing is fitted again.)</>
+                : null}
+              {run && run.phase === "failed" && run.error && <span className="bad"> {run.error}</span>}</p>
+          )}
           <details><summary>What these numbers do not say</summary><ul>{(record.limitations || []).map((l, i) => <li key={i}>{l}</li>)}</ul></details>
           <details><summary>Cross-checks ({checks.passed} of {checks.total} passed)</summary>
             <ul>{(record.checks || []).map((c, i) => <li key={i} className={String(c.status).toLowerCase() === "pass" ? "" : "failed"}>{String(c.status).toLowerCase() === "pass" ? "\u2713" : "\u2717"} {c.name}{c.detail ? <span className="hint"> {c.detail}</span> : null}</li>)}</ul></details>

@@ -72,7 +72,8 @@ export default function App() {
   const runner = useMemo(() => ({
     run: fitRun.run, cancel: fitRun.cancel,
     begin: () => fitRun.start(buildJob(toDoc(model), { ...fit, settings: buildSettings(ticksOf(fit.settings, "parameters"), ticksOf(fit.settings, "initial"), fit.settings || {}) })),
-  }), [fitRun.run, fitRun.cancel, fitRun.start, model, fit]);
+    rebuild: () => fitRun.restore(toDoc(model), fit.record),
+  }), [fitRun.run, fitRun.cancel, fitRun.start, fitRun.restore, model, fit]);
   useEffect(() => {          // a finished fit is kept with the project
     if (fitRun.run.phase === "done" && fitRun.run.record) setFit((f) => (f ? { ...f, record: fitRun.run.record } : f));
   }, [fitRun.run.phase, fitRun.run.record]);
@@ -258,7 +259,7 @@ export default function App() {
         <section className="left">
           <Canvas model={model} selection={selection} onSelect={setSelection} dispatch={dispatch} fitKey={state.loads} layoutRef={layoutRef} startLayout={startLayout} />
           <Results run={run} onCancel={cancel} tab={resultTab} setTab={setResultTab} onTerm={openTerm} />
-          {fit && fit.record && <FitResults record={fit.record} stale={isStale(fit.record, validation.summary && validation.summary.hash)} run={fitRun.run} onTerm={openTerm} />}
+          {fit && fit.record && <FitResults record={fit.record} stale={isStale(fit.record, validation.summary && validation.summary.hash)} run={fitRun.run} onRebuild={runner.rebuild} onTerm={openTerm} />}
         </section>
         <aside>
           <div className="tabs" role="tablist">

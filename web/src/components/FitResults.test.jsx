@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import FitResults from "./FitResults.jsx";
 
@@ -42,7 +42,7 @@ describe("fit results", () => {
   it("offers the report and downloads only while the server holds the fit", () => {
     const { rerender } = render(<FitResults record={record} stale={false} run={{ phase: "idle" }} />);
     expect(screen.queryByRole("tab", { name: "Full report" })).toBeNull();
-    expect(screen.getByText(/Fit again to get them/)).toBeTruthy();
+    expect(screen.getByText(/kept by the server for a limited time/)).toBeTruthy();
     rerender(<FitResults record={record} stale={false} run={live} />);
     expect(screen.getByRole("tab", { name: "Full report" })).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: "Files" }));
@@ -51,5 +51,19 @@ describe("fit results", () => {
   it("renders nothing without a record", () => {
     const { container } = render(<FitResults record={null} stale={false} run={{ phase: "idle" }} />);
     expect(container.innerHTML).toBe("");
+  });
+  it("offers to rebuild the figure, report and downloads from the saved fit, and not for an outdated fit", () => {
+    const onRebuild = vi.fn();
+    const { unmount } = render(<FitResults record={record} stale={false} run={{ phase: "idle" }} onRebuild={onRebuild} />);
+    fireEvent.click(screen.getByText(/Rebuild them from this saved fit/));
+    expect(onRebuild).toHaveBeenCalledTimes(1);
+    unmount();
+    render(<FitResults record={record} stale={true} run={{ phase: "idle" }} onRebuild={onRebuild} />);
+    expect(screen.queryByText(/Rebuild them from this saved fit/)).toBeNull();
+    expect(screen.getByText(/belongs to an earlier version of the model/)).toBeTruthy();
+  });
+  it("shows why a rebuild was refused", () => {
+    render(<FitResults record={record} stale={false} run={{ phase: "failed", error: "The saved fit does not match this model" }} onRebuild={() => {}} />);
+    expect(screen.getByText(/The saved fit does not match this model/)).toBeTruthy();
   });
 });
