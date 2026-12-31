@@ -2,6 +2,8 @@
 
 ## Unreleased (branch fitting-v2)
 
+- Candidate 0.12.0rc4: rc3 plus the predictive band, the R0 profile interval, fitted rates per day, `sum_over` with an indicator column, and rebuilding a saved fit's report.
+
 - Saved fits come back with their figure, report and downloads: `POST /api/fits/restore` takes the model document and the saved fit record, checks them (schema, the record's own hash, that the model is the one fitted, the data checksum, the log-likelihood at the recorded values; a record that fails is refused with the reason) and runs only the report step, with no new fit, as an ordinary fit job. A "Rebuild them from this saved fit" button appears in the results when the server no longer holds the job. `fit_job.restore_job`; `tests/test_fit_api.py` (5 new, includes edited-estimate, edited-loglik, edited-data and wrong-model refusals), vitest (2 new), one Chrome end-to-end test (export, reload, import, rebuild).
 
 - `sum_over` together with `indicator`: a long file with a group column (provinces) and an indicator column (cases, deaths) can be summed over the confirmed groups for each indicator and date, then spread into one series per indicator. The same rules as a plain sum: the groups must be confirmed exactly, a group missing on a date for an indicator is an error, a missing value in any group makes that total missing, a repeated group row is named. Job file and the data/read call; the Data tab has no indicator choice yet. `tests/test_fit_data.py` (4 new, three mutations caught).

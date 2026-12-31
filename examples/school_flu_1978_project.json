@@ -6,7 +6,7 @@
  "doc": {
   "schema": "epimodel-model/2",
   "scope": "population",
-  "engine_version": "0.12.0rc3",
+  "engine_version": "0.12.0rc4",
   "hash": "62eb096acf2c93f8e296126c230f69d5d493fb44cac0217170310ba57f65c83a",
   "model": {
    "name": "SIR boarding school",
