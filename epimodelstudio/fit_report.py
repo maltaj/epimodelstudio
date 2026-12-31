@@ -100,6 +100,8 @@ def figure(model, rec, outdir, name="fit.png"):
         a = s["active"]
         if nm in band:
             b = band[nm]
+            if "predictive_lower" in b:
+                ax.fill_between(band_times(rec), b["predictive_lower"], b["predictive_upper"], color="#d5e1f2", alpha=0.7, lw=0, label="where new data could fall")
             ax.fill_between(band_times(rec), b["lower"], b["upper"], color="#9bb7e0", alpha=0.6, lw=0, label="band for the expected value")
         ax.plot(c["times"], c["series"][nm], color="#1f4e99", lw=2, label="expected curve at the estimate")
         ax.plot(np.asarray(ll.t, dtype=float)[: len(a)][a], np.asarray(s["y"])[a], "o", color="#222", ms=4, label="data")
@@ -127,7 +129,8 @@ def section_markdown(rec, badge, fig=None):
     if fig:
         out.append(f"![Data and fitted curve]({fig})\n")
         out.append("*Points: the data. Line: the model's expected value at the estimate. Shaded band (if shown): lowest and highest expected value over parameter sets "
-                   "inside the joint likelihood region; it is not a prediction interval, so many data points can lie outside it.*\n")
+                   "inside the joint likelihood region; it is not a prediction interval, so many data points can lie outside it. A lighter band behind it (if shown) is where new data "
+                   "like these could fall, from the parameter sets and the observation noise; it is approximate, with no guaranteed coverage.*\n")
     out.append("### Estimates\n")
     out.append(f"| Quantity | Estimate | {f'{lvl * 100:g} % interval' if lvl else 'Interval'} | Status |\n|---|---|---|---|")
     out += [f"| {_md(a)} | {b} | {c} | {_md(d)} |" for a, b, c, d in interval_rows(rec)]
@@ -192,7 +195,8 @@ def section_tex(rec, tag, fig=None):
     if fig:
         o.append(r"\begin{figure}[H]\centering\includegraphics[width=.8\linewidth]{" + os.path.basename(fig) + r"}\caption{Data and fitted curve. Points: the data. Line: the model's "
                  "expected value at the estimate. Shaded band (if shown): lowest and highest expected value over parameter sets inside the joint likelihood region; it is not a "
-                 "prediction interval, so many data points can lie outside it.}\\end{figure}")
+                 "prediction interval, so many data points can lie outside it. A lighter band behind it (if shown) is where new data like these could fall, from the parameter sets and the "
+                 "observation noise; it is approximate, with no guaranteed coverage.}\\end{figure}")
     o.append(r"\subsection*{Estimates}")
     head = f"{lvl * 100:g}\\% interval" if lvl else "Interval"
     o.append(r"\begin{table}[H]\centering\small\begin{tabular}{@{}llll@{}}\toprule Quantity & Estimate & " + head + r" & Status\\\midrule " +

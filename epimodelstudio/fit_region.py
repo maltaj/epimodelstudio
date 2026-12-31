@@ -11,6 +11,10 @@ What the results are and are not:
 - The band is the lowest and highest EXPECTED value over the sampled sets at each time. It describes where the model curve could lie given
   the parameter uncertainty. It is not a prediction interval for the data: observations scatter around the expected value by the noise, so
   many data points lie outside the band, as they should.
+- `prediction_bands` adds a predictive band: for each set, observations are drawn from the noise model around the expected curve, and the band is the
+  central `level` share of all draws pooled over the sets. It says where new data like these could fall, given both the parameter uncertainty and
+  the observation noise. The sets are uniform over the region, not weighted by likelihood, so this is an approximate predictive band, not a
+  frequentist prediction interval with guaranteed coverage.
 - Because the sets are sampled, the band is an inner estimate: the true envelope of the region can be a little wider. The number of sets is
   reported.
 - R0 over the sets gives a range in the same way (inner estimate, the number of sets stated). It is the R0 of the engine's next-generation
@@ -137,7 +141,7 @@ class RegionSample:
                 f"{self.drop:.3f} of the maximum, chi-square with {self.k} d.f.), seed {self.seed}, burn-in {self.burn}, every {self.thin}th kept; "
                 "the band is the lowest and highest expected value over these sets, so it is an inner estimate of the region's envelope.")
 
-    def bands(self, n=120, extend=0.0, cancel=None):
+    def bands(self, n=120, extend=0.0, cancel=None, predictive=True):
         """Lowest and highest expected value at each time over the sets, with the estimate's curve. Returns a dict (JSON-ready)."""
         ll = self.fit.likelihood
         best = ll.curve(self.sets[0]["theta"], n, extend)
@@ -157,10 +161,43 @@ class RegionSample:
                 lo[k] = np.minimum(lo[k], v)
                 hi[k] = np.maximum(hi[k], v)
         t = best["times"]
+        pred, n_draws = self.prediction_bands(n, extend, cancel=cancel) if predictive else ({}, 0)
         return dict(kind="band for the expected value (not a prediction interval for the data)", level=self.level, n_sets=used,
                     time_unit=ll.model.time_unit, times=[float(x) for x in t],
-                    series={k: dict(estimate=[float(x) for x in best["series"][k]], lower=[float(x) for x in lo[k]], upper=[float(x) for x in hi[k]])
-                            for k in best["series"]}, description=self.description())
+                    series={k: dict(estimate=[float(x) for x in best["series"][k]], lower=[float(x) for x in lo[k]], upper=[float(x) for x in hi[k]],
+                                    **({"predictive_lower": pred[k]["lower"], "predictive_upper": pred[k]["upper"]} if k in pred else {}))
+                            for k in best["series"]}, description=self.description(),
+                    **(dict(predictive=dict(level=self.level, n_draws=n_draws, kind="band for new observations: parameter uncertainty and observation noise (approximate, not a prediction interval with guaranteed coverage)"))
+                       if pred else {}))
+
+    def prediction_bands(self, n=120, extend=0.0, draws=20, seed=None, cancel=None):
+        """Where new observations could fall: per series and time, the central `level` share of noisy draws pooled over the sets (see the module
+        text). `draws` noisy values are made from each set. Returns {name: dict(lower=[..], upper=[..])} and the number of draws used."""
+        ll = self.fit.likelihood
+        rng = np.random.default_rng(self.seed + 7919 if seed is None else seed)
+        pooled, used = {}, 0
+        a = (1.0 - self.level) / 2.0
+        for s in self.sets:
+            if cancel is not None and cancel():
+                break
+            c = ll.curve(s["theta"], n, extend)
+            if c is None:
+                continue
+            used += 1
+            for spec in ll.spec["series"]:
+                nm = spec["name"]
+                if nm not in c["series"]:
+                    continue
+                mu = np.asarray(c["series"][nm], dtype=float)
+                pooled.setdefault(nm, []).append(draw_noise(rng, spec["noise"], mu, draws,
+                                                            dispersion=ll.obs_value(spec, "dispersion", s["theta"]) if "dispersion" in spec else None,
+                                                            sigma=ll.obs_value(spec, "sigma", s["theta"]) if "sigma" in spec else None,
+                                                            scale=spec.get("scale", "identity")))
+        out = {}
+        for nm, blocks in pooled.items():
+            y = np.concatenate(blocks, axis=0)                                           # (draws x sets) x times
+            out[nm] = dict(lower=[float(v) for v in np.quantile(y, a, axis=0)], upper=[float(v) for v in np.quantile(y, 1.0 - a, axis=0)])
+        return out, used * draws
 
     def r0(self, model_r0=None):
         """Range of R0 over the sets. `model_r0` is the callable from `r0_function(model)`; pass it to avoid recomputing the symbolic step."""
@@ -192,6 +229,27 @@ class RegionSample:
         if r0:
             d["r0"] = self.r0()
         return d
+
+
+def draw_noise(rng, noise, mu, draws, dispersion=None, sigma=None, scale="identity"):
+    """`draws` observations for each expected value in `mu` (an array of times), from the same noise model as the likelihood. Shape (draws, len(mu))."""
+    mu = np.maximum(np.asarray(mu, dtype=float), 0.0)
+    shape = (int(draws), mu.size)
+    if noise == "poisson":
+        return rng.poisson(mu, size=shape).astype(float)
+    if noise == "negbin":
+        phi = float(dispersion)
+        if phi < 1e-8:
+            return rng.poisson(mu, size=shape).astype(float)
+        k = 1.0 / phi                                                                 # variance mu + mu^2 / k
+        lam = rng.gamma(k, np.maximum(mu, 1e-12) / k, size=shape)
+        return rng.poisson(lam).astype(float)
+    if noise == "gaussian":
+        z = np.where(np.isfinite(mu), (mu if scale == "identity" else np.sqrt(mu) if scale == "sqrt" else np.log1p(mu)), 0.0)
+        z = z + rng.normal(0.0, float(sigma), size=shape)
+        y = z if scale == "identity" else np.maximum(z, 0.0) ** 2 if scale == "sqrt" else np.expm1(z)
+        return np.maximum(y, 0.0)
+    raise ValueError(f"Unknown noise {noise!r}.")
 
 
 def r0_function(model):

@@ -137,3 +137,46 @@ def test_a_region_far_smaller_than_its_box_is_still_sampled_out_to_its_edges():
     lo, hi = 2.0 * math.exp(-half), 2.0 * math.exp(half)
     assert ks.min() >= lo - 1e-9 and ks.max() <= hi + 1e-9
     assert (ks.max() - ks.min()) > 0.985 * (hi - lo)                                # a coarse bisection stopped 2 to 3 % short of each edge
+
+
+# ---------------------------------------------------------------------------------------------- the predictive band
+def test_noise_draws_follow_the_noise_model():
+    rng = np.random.default_rng(3)
+    mu = np.array([5.0, 50.0, 400.0])
+    p = RG.draw_noise(rng, "poisson", mu, 20000)
+    assert p.mean(axis=0) == pytest.approx(mu, rel=0.03) and p.var(axis=0) == pytest.approx(mu, rel=0.06)
+    nb = RG.draw_noise(rng, "negbin", mu, 40000, dispersion=0.3)
+    assert nb.mean(axis=0) == pytest.approx(mu, rel=0.03) and nb.var(axis=0) == pytest.approx(mu + 0.3 * mu ** 2, rel=0.08)
+    assert RG.draw_noise(rng, "negbin", mu, 20000, dispersion=0.0).var(axis=0) == pytest.approx(mu, rel=0.06)       # Poisson limit
+    g = RG.draw_noise(rng, "gaussian", mu, 20000, sigma=3.0)
+    assert g.mean(axis=0) == pytest.approx(mu, rel=0.02) and g.std(axis=0) == pytest.approx(3.0, rel=0.05)
+    sq = RG.draw_noise(rng, "gaussian", mu, 20000, sigma=0.5, scale="sqrt")
+    assert np.all(sq >= 0) and np.sqrt(sq).mean(axis=0) == pytest.approx(np.sqrt(mu), rel=0.02)
+    lg = RG.draw_noise(rng, "gaussian", mu, 20000, sigma=0.2, scale="log1p")
+    assert np.all(lg >= 0) and np.log1p(lg).mean(axis=0) == pytest.approx(np.log1p(mu), rel=0.02)
+    assert RG.draw_noise(rng, "poisson", np.array([0.0]), 50).max() == 0
+    with pytest.raises(ValueError):
+        RG.draw_noise(rng, "weibull", mu, 5)
+
+
+def test_the_predictive_band_is_wider_than_the_band_and_holds_most_of_the_data(sir):
+    ll, fit, rs = sir
+    b = rs.bands(n=len(ll.t))
+    s = b["series"]["cases"]
+    lo, hi, plo, phi = (np.array(s[k]) for k in ("lower", "upper", "predictive_lower", "predictive_upper"))
+    assert np.all(plo <= lo + 1e-9) and np.all(phi >= hi - 1e-9) and np.all(phi - plo > hi - lo)
+    y = np.asarray(ll._series[0]["y"], dtype=float)[ll._series[0]["active"]]
+    inside = (y >= plo[ll._series[0]["active"]]) & (y <= phi[ll._series[0]["active"]])
+    assert inside.mean() >= 0.8                                                      # a 95 % band around the data it was fitted to
+    assert b["predictive"]["level"] == rs.level and b["predictive"]["n_draws"] == 20 * (rs.n_sets + 1)
+    assert "not a prediction interval with guaranteed coverage" in b["predictive"]["kind"]
+
+
+def test_the_predictive_band_is_repeatable_and_can_be_left_out(sir):
+    ll, fit, rs = sir
+    a, b = rs.bands(n=20)["series"]["cases"], rs.bands(n=20)["series"]["cases"]
+    assert a["predictive_lower"] == b["predictive_lower"] and a["predictive_upper"] == b["predictive_upper"]
+    off = rs.bands(n=20, predictive=False)
+    assert "predictive" not in off and "predictive_lower" not in off["series"]["cases"]
+    other = rs.prediction_bands(n=20, seed=99)[0]["cases"]
+    assert other["lower"] != a["predictive_lower"]

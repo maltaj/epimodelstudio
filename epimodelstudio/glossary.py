@@ -170,7 +170,7 @@ GLOSSARY = [
        "The set of values theta_i for which twice the drop of the profile log-likelihood from its maximum is below the chi-square quantile with one degree of freedom (3.84 for 95 %).", 'Raue et al. (2009), Structural and practical identifiability analysis of partially observed dynamical models by exploiting the profile likelihood, Bioinformatics 25(15), 1923-1929'),
     _e("fit_band", "Uncertainty band", "The lowest and highest expected curve over parameter sets that the data still allow.",
        "The shaded band around a fitted epidemic curve.",
-       "It is not a prediction interval for the data: many observed points can lie outside it, because it leaves out observation noise.",
+       "The darker band is not a prediction interval for the data: many observed points can lie outside it, because it leaves out observation noise. The lighter band behind it adds that noise and says where new data like these could fall; it is approximate and has no guaranteed coverage.",
        "The pointwise minimum and maximum of the model's expected value over parameter sets sampled from the joint likelihood region.", TOOL),
     _e("identifiability", "Identifiability", "Whether the data can tell apart the quantities being fitted: if two combinations give the same curve, the data cannot choose between them.",
        "If a reporting fraction and the initial number infected only ever appear as their product, any pair with the same product fits equally well.",
