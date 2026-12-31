@@ -80,7 +80,14 @@ def _limitations(n, profile, region, ident):
     if region is not None:
         out.append("The band is the lowest and highest EXPECTED curve over parameter sets inside the joint likelihood region; it is not a prediction interval for the "
                    f"data, and because the sets are sampled ({region.n_sets} of them) it is an inner estimate that can be somewhat narrow.")
-        out.append("The R0 range is taken over the same sampled sets; it is not a profile interval for R0.")
+        r0p = getattr(profile, "r0", None) if profile is not None else None
+        if r0p and r0p.get("available") and r0p.get("complete"):
+            out.append("The R0 range is taken over the same sampled sets and is only a range; the profile interval for R0 (R0 held fixed, the other quantities re-fitted; "
+                       "chi-square approximation) is the one to quote.")
+        else:
+            out.append("The R0 range is taken over the same sampled sets; it is not a profile interval for R0.")
+        out.append("The lighter band is approximate: it adds observation noise to expected curves at parameter sets drawn uniformly from the likelihood region, "
+                   "so it has no guaranteed coverage.")
     if ident is not None:
         out.append(ident.statement + " A clean result does not mean narrow intervals: read the interval widths.")
     return out

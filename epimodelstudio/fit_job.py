@@ -174,6 +174,8 @@ def run_job(doc, outdir, max_budget_s=None, progress=None, cancel=None):
         say("profile", 0.0, "Starting")
         prof = PR.profile(fit, level=opts["level"], time_budget_s=budget("profile"), cancel=cancel,
                           progress=lambda n, total, key, el: say("profile", n / total, f"{n} of {total} quantities, last {key}"))
+        if prof.status == "complete":
+            prof.r0 = PR.profile_r0(fit, level=opts["level"], time_budget_s=min(300.0, budget("profile")), cancel=cancel)       # R0 is derived, so it is profiled on its own
         P.finish("profile")
     if opts["region"]:
         say("region", 0.0, "Starting")

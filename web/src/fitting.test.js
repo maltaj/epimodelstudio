@@ -130,6 +130,17 @@ describe("showing a fit", () => {
     expect(rows[1]).toMatchObject({ open: true, atBound: true });
     expect(estimateRows(null)).toEqual([]);
   });
+  it("adds R0 as a last row only when its profile interval was found", () => {
+    const base = { estimate: { beta: 1 }, level: 0.95, intervals: { beta: iv } };
+    const r0 = { available: true, complete: true, estimate: 3.85, lower: 3.57, upper: 4.16, lower_open: false, upper_open: false };
+    const rows = estimateRows({ ...base, profile: { r0 } });
+    expect(rows.map((r) => r.key)).toEqual(["beta", "R0"]);
+    expect(rows[1]).toMatchObject({ estimate: "3.85", interval: "95 % interval 3.57 to 4.16", open: false });
+    expect(estimateRows({ ...base, profile: { r0: { ...r0, upper_open: true } } })[1].open).toBe(true);
+    expect(estimateRows({ ...base, profile: { r0: { available: false, reason: "x" } } }).length).toBe(1);
+    expect(estimateRows({ ...base, profile: { r0: { available: true, complete: false } } }).length).toBe(1);
+    expect(estimateRows(base).length).toBe(1);
+  });
   it("states the R0 range as a range over sets, or nothing", () => {
     expect(r0Text({ region: { r0: { available: true, estimate: 2, lower: 1.9, upper: 2.1, n_sets: 11, level: 0.95 } } })).toMatch(/over 11 parameter sets inside the 95 % region it ranges from 1.9 to 2.1/);
     expect(r0Text({ region: { r0: { available: false } } })).toBeNull(); expect(r0Text({})).toBeNull();

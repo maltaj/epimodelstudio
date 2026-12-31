@@ -155,10 +155,15 @@ export function intervalText(iv, level) {
 export function estimateRows(record) {
   if (!record || !record.estimate) return [];
   const atBound = new Set(((record.fit && record.fit.at_bound) || []).map((b) => (typeof b === "string" ? b : b.key)));
-  return Object.entries(record.estimate).map(([key, est]) => {
+  const rows = Object.entries(record.estimate).map(([key, est]) => {
     const iv = (record.intervals || {})[key];
     return { key, name: quantityName(key), estimate: fmt(est), interval: intervalText(iv, record.level), open: !!iv && (iv.lower_open || iv.upper_open), atBound: atBound.has(key) };
   });
+  const r0 = record.profile && record.profile.r0;
+  if (r0 && r0.available && r0.complete) {
+    rows.push({ key: "R0", name: "R0 (worked out from the others)", estimate: fmt(r0.estimate), interval: intervalText(r0, record.level), open: !!(r0.lower_open || r0.upper_open), atBound: false });
+  }
+  return rows;
 }
 
 /** The range of R0 over the sampled sets, or null. It is a range over sets inside the likelihood region, not a profile interval. */

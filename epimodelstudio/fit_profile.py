@@ -187,9 +187,106 @@ def profile(fit, keys=None, level=0.95, time_budget_s=900.0, progress=None, canc
     return ProfileResult(fit, out, level, drop, stopped, better, time.perf_counter() - t0)
 
 
+def _monotone_pivot(fit, fn):
+    """The fitted model parameter or initial value along which R0 moves strictly in one direction over its whole bounds (others at the estimate),
+    the one that moves it most; with the R0 values at its two bounds. Returns (Free, r_at_lo, r_at_hi) or None."""
+    best = None
+    for f in fit.frees:
+        if f.kind not in ("parameter", "initial"):
+            continue
+        xs = [f.x(z) for z in np.linspace(0.0, 1.0, 25)]
+        try:
+            v = np.array([fn(dict(fit.theta, **{f.key: x})) for x in xs], dtype=float)
+        except (ZeroDivisionError, ValueError, FloatingPointError, np.linalg.LinAlgError):
+            continue
+        if not np.all(np.isfinite(v)):
+            continue
+        d = np.diff(v)
+        scale = max(float(np.max(np.abs(v))), 1e-12)
+        if not (np.all(d > 1e-9 * scale) or np.all(d < -1e-9 * scale)):
+            continue
+        move = abs(v[-1] - v[0]) / scale
+        if best is None or move > best[0]:
+            best = (move, f, float(v[0]), float(v[-1]))
+    return None if best is None else best[1:]
+
+
+def profile_r0(fit, level=0.95, time_budget_s=300.0, cancel=None, model_r0=None):
+    """Profile-likelihood interval for R0 (the reproduction number of the engine's next-generation matrix, or the control number at the initial
+    state), as a derived quantity: for each value r, the highest log-likelihood reachable with R0 held at r and the other fitted quantities
+    re-optimised. R0 is held by solving for one fitted quantity (the pivot: a parameter or initial value that moves R0 strictly one way over its
+    bounds), so every point on the profile has exactly R0 = r. Values of r that the bounds of the pivot cannot reach, given the other quantities,
+    are infeasible. A side that reaches the end of the R0 range reachable through the pivot's bounds is reported open.
+    Returns a JSON-ready dict; `available` is false, with the reason, when R0 has no numeric form or no pivot exists."""
+    from .fit_region import r0_function
+    if fit.best is None:
+        raise FitError("There is no fitted optimum to profile: the fit found no point where the model could be simulated.")
+    fn = model_r0 if model_r0 is not None else r0_function(fit.likelihood.model)
+    if fn is None:
+        return dict(available=False, reason="R0 has no numeric form for this model (it is 0 to first order, or its computation did not finish).")
+    piv = _monotone_pivot(fit, fn)
+    if piv is None:
+        return dict(available=False, reason="no single fitted quantity moves R0 strictly one way over its whole range, so R0 cannot be held fixed exactly; "
+                                            "use the sampled range of R0 instead.")
+    pf, r_a, r_b = piv
+    r_hat = float(fn(fit.theta))
+    r_lo, r_hi = min(r_a, r_b), max(r_a, r_b)
+    r_lo, r_hi = min(r_lo, r_hat), max(r_hi, r_hat)
+    if not r_lo < r_hi:
+        return dict(available=False, reason="R0 does not change over the bounds of any fitted quantity.")
+    rfree = Free("R0", "derived", r_lo, r_hi, r_hat, "linear")
+    kept = [f for f in fit.frees if f.key != pf.key]
+    frees2 = kept + [rfree]
+    names = [f.key for f in fit.frees]
+    u_hat = np.array(fit.best["u_end"], dtype=float)
+    u2 = np.array([u_hat[names.index(f.key)] for f in kept] + [rfree.to_u(r_hat)], dtype=float)
+    sign = 1.0 if r_b > r_a else -1.0                                                  # direction of R0 along the pivot
+
+    def f2(theta2):
+        r = float(theta2["R0"])
+        base = {k: v for k, v in theta2.items() if k != "R0"}
+        g = lambda x: float(fn(dict(fit.theta, **base, **{pf.key: x}))) - r
+        try:
+            ga, gb = g(pf.lo), g(pf.hi)
+            if not (math.isfinite(ga) and math.isfinite(gb)) or ga * gb > 0:
+                return -BIG                                                           # this R0 cannot be reached with these other values
+            x = pf.lo if ga == 0 else pf.hi if gb == 0 else brentq(g, pf.lo, pf.hi, xtol=1e-12, rtol=1e-12, maxiter=200)
+        except (ZeroDivisionError, ValueError, FloatingPointError, np.linalg.LinAlgError):
+            return -BIG
+        ll = fit.likelihood(dict(base, **{pf.key: x}))
+        return ll if math.isfinite(ll) else -BIG
+
+    drop = drop_for(level)
+    t0 = time.perf_counter()
+
+    def check():
+        if cancel is not None and cancel():
+            raise _Stop("cancelled")
+        if time.perf_counter() - t0 > time_budget_s:
+            raise _Stop("time budget")
+
+    pr = _Profiler(f2, frees2, u2, fit.loglik, len(frees2) - 1, r_hat, drop, check)
+    try:
+        lo, lo_s, lo_t, lo_l, hi, hi_s, hi_t, hi_l, pts = pr.run()
+    except _Stop as s:
+        return dict(available=True, complete=False, stopped=s.why, key="R0", estimate=r_hat, pivot=pf.key, level=level,
+                    reason=f"stopped ({s.why}) before the interval was found")
+    notes = [t for t in (("lower: " + lo_t) if lo_t else "", ("upper: " + hi_t) if hi_t else "") if t]
+    for side, s_, t_ in (("lower", lo_s, lo_t), ("upper", hi_s, hi_t)):
+        if s_ == "bound" and not t_.startswith("the estimate"):
+            notes.append(f"{side} side is not determined: R0 can go no further through the bounds of {pf.key} ({pf.lo:g} to {pf.hi:g}); widen them to look further")
+    better = None if pr.best_seen[1] is None else dict(loglik=pr.best_seen[0], at_value=pr.best_seen[1][0])
+    return dict(available=True, complete=True, key="R0", pivot=pf.key, estimate=r_hat, lower=lo, upper=hi, lower_status=lo_s, upper_status=hi_s,
+                lower_open=lo_s == "bound", upper_open=hi_s == "bound", lower_profile=lo_l, upper_profile=hi_l, level=level, drop=drop,
+                n_constrained_fits=pr.n_fits, curve=[[float(a), float(b)] for a, b in pts], notes=notes, better_point=better,
+                method="profile likelihood of R0 as a derived quantity, held fixed by solving for " + pf.key + " (pointwise; chi-square approximation)",
+                elapsed_s=time.perf_counter() - t0)
+
+
 class ProfileResult:
     def __init__(self, fit, intervals, level, drop, stopped, better, elapsed):
         self.fit, self.intervals, self.level, self.drop, self.elapsed = fit, intervals, level, drop, elapsed
+        self.r0 = None                                                                # set with `profile_r0` when it was run
         self.status = "complete" if not stopped else f"stopped: {stopped}"
         self.better = better
         self.checks = self._checks()
@@ -227,4 +324,4 @@ class ProfileResult:
             return x
         return clean(dict(status=self.status, level=self.level, drop=self.drop, method="profile likelihood (pointwise; chi-square approximation)",
                           maximum=self.fit.loglik, intervals=self.intervals, better_point=self.better, checks=self.checks,
-                          elapsed_s=self.elapsed, fit_settings_sha256=self.fit.settings_sha256))
+                          elapsed_s=self.elapsed, fit_settings_sha256=self.fit.settings_sha256, **({"r0": self.r0} if self.r0 is not None else {})))

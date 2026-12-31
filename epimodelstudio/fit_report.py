@@ -64,7 +64,18 @@ def interval_rows(rec):
         hi = f"{_fmt(iv['upper'])}" + (" (open)" if iv["upper_open"] else "")
         stat = "not determined by these data" if iv["lower_open"] or iv["upper_open"] else "found"
         rows.append((k, _fmt(v), f"{lo} to {hi}", stat))
+    r0 = r0_profile(rec)
+    if r0 is not None:
+        lo = f"{_fmt(r0['lower'])}" + (" (open)" if r0["lower_open"] else "")
+        hi = f"{_fmt(r0['upper'])}" + (" (open)" if r0["upper_open"] else "")
+        rows.append(("R0 (derived)", _fmt(r0["estimate"]), f"{lo} to {hi}", "not determined by these data" if r0["lower_open"] or r0["upper_open"] else "found"))
     return rows
+
+
+def r0_profile(rec):
+    """The finished profile interval for R0 in the record, or None."""
+    r0 = (rec.get("profile") or {}).get("r0")
+    return r0 if r0 and r0.get("available") and r0.get("complete") else None
 
 
 def plain_statement(rec):
@@ -143,7 +154,7 @@ def section_markdown(rec, badge, fig=None):
         r0 = reg.get("r0")
         if r0 and r0.get("available"):
             out.append(f"R0 at the estimate is {_fmt(r0['estimate'])}; over {r0['n_sets']} sets (the estimate and the sampled sets) it ranges from {_fmt(r0['lower'])} to {_fmt(r0['upper'])} "
-                       f"({_fmt(100 * r0['fraction_above_one'])} % of the sets above 1). {_md(r0['note'][:1].upper() + r0['note'][1:])}. Sampled, not a profile interval.\n")
+                       f"({_fmt(100 * r0['fraction_above_one'])} % of the sets above 1). {_md(r0['note'][:1].upper() + r0['note'][1:])}. " + ("The profile interval for R0 is in the Estimates table." if r0_profile(rec) else "Sampled, not a profile interval.") + "\n")
         elif r0:
             out.append("R0 over the sampled sets is not available: " + _md(r0.get("reason", "")) + "\n")
     ident = rec.get("identifiability")
@@ -209,7 +220,7 @@ def section_tex(rec, tag, fig=None):
         r0 = reg.get("r0")
         if r0 and r0.get("available"):
             o.append(t(f"R0 at the estimate is {_fmt(r0['estimate'])}; over {r0['n_sets']} sets (the estimate and the sampled sets) it ranges from {_fmt(r0['lower'])} to "
-                       f"{_fmt(r0['upper'])} ({_fmt(100 * r0['fraction_above_one'])} % of the sets above 1). {r0['note'][:1].upper() + r0['note'][1:]}. Sampled, not a profile interval."))
+                       f"{_fmt(r0['upper'])} ({_fmt(100 * r0['fraction_above_one'])} % of the sets above 1). {r0['note'][:1].upper() + r0['note'][1:]}. " + ("The profile interval for R0 is in the Estimates table." if r0_profile(rec) else "Sampled, not a profile interval.")))
         elif r0:
             o.append(t("R0 over the sampled sets is not available: " + str(r0.get("reason", ""))))
     ident = rec.get("identifiability")
